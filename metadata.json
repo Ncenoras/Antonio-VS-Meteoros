@@ -1,0 +1,6 @@
+{
+  "name": "Antonio vs Meteoros",
+  "description": "Jogo roguelike de ação onde Antonio usa sua arma laser para destruir ondas de meteoros e chefões cósmicos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
