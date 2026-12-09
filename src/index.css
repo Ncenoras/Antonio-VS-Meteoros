@@ -43,13 +43,6 @@
   will-change: transform;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .animate-card-sway,
-  .animate-card-gentle-sway {
-    animation: none;
-  }
-}
-
 @keyframes cardGentleSway {
   0%, 100% {
     transform: translateY(0px) rotate(-0.85deg);
@@ -62,6 +55,350 @@
 .animate-card-gentle-sway {
   animation: cardGentleSway 3.4s ease-in-out infinite;
   will-change: transform;
+}
+
+@keyframes cardTrioPulse {
+  0% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0px rgba(250, 204, 21, 0));
+  }
+  32% {
+    transform: scale(1.085);
+    filter: drop-shadow(0 0 26px rgba(250, 204, 21, 0.85));
+  }
+  68% {
+    transform: scale(1.03);
+    filter: drop-shadow(0 0 20px rgba(253, 224, 71, 0.65));
+  }
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0px rgba(250, 204, 21, 0));
+  }
+}
+
+.animate-card-trio-pulse {
+  animation: cardTrioPulse 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, filter;
+}
+
+@keyframes fichaDropSpin3D {
+  0% {
+    opacity: 0;
+    transform: translateY(-54vh) scale(0.72) rotateY(-540deg) rotateX(46deg) rotateZ(-14deg);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(-35vh) scale(0.8) rotateY(-380deg) rotateX(34deg) rotateZ(-10deg);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-16vh) scale(0.9) rotateY(-200deg) rotateX(19deg) rotateZ(-5deg);
+  }
+  52% {
+    opacity: 1;
+    transform: translateY(-4vh) scale(0.97) rotateY(-74deg) rotateX(8deg) rotateZ(-1.8deg);
+  }
+  72% {
+    opacity: 1;
+    transform: translateY(3px) scale(1.015) rotateY(-20deg) rotateX(2.5deg) rotateZ(0.5deg);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(-1.5px) scale(1.005) rotateY(-5deg) rotateX(0.6deg) rotateZ(0.1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1) rotateY(0deg) rotateX(0deg) rotateZ(0deg);
+  }
+}
+
+.animate-ficha-drop-3d {
+  animation: fichaDropSpin3D 1.05s linear forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes fichaIdleShowcase {
+  0%, 100% {
+    transform: translateY(0px) rotateY(0deg) rotateX(0deg);
+  }
+  25% {
+    transform: translateY(-3px) rotateY(10deg) rotateX(3deg);
+  }
+  50% {
+    transform: translateY(-5px) rotateY(0deg) rotateX(-2.5deg);
+  }
+  75% {
+    transform: translateY(-3px) rotateY(-10deg) rotateX(3deg);
+  }
+}
+
+.animate-ficha-idle-3d {
+  animation: fichaIdleShowcase 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Smooth screen transitions */
+@keyframes screenBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes screenBackdropOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes screenPanelIn {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.965);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes screenPanelOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+@keyframes titleScreenIn {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes titleScreenOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.03);
+  }
+}
+
+/* Codex CRT Glitch Animations */
+@keyframes codexGlitchIn {
+  0% {
+    opacity: 0;
+    transform: scale(1.03, 0.08) skewX(14deg) translateX(-18px);
+    filter: brightness(2) contrast(1.6) hue-rotate(45deg);
+    clip-path: inset(40% 0 40% 0);
+  }
+  20% {
+    opacity: 0.9;
+    transform: scale(1.01, 0.72) skewX(-6deg) translateX(12px);
+    filter: brightness(1.5) contrast(1.35) hue-rotate(-35deg);
+    clip-path: inset(12% 0 18% 0);
+  }
+  42% {
+    opacity: 1;
+    transform: scale(0.995, 1.02) skewX(3deg) translateX(-7px);
+    filter: brightness(1.25) contrast(1.2) hue-rotate(18deg);
+    clip-path: inset(4% 0 6% 0);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(4px) skewX(-1.5deg);
+    filter: brightness(1.12) contrast(1.08);
+    clip-path: inset(0 0 0 0);
+  }
+  82% {
+    opacity: 1;
+    transform: translateX(-2px) skewX(0.6deg);
+    filter: brightness(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) skewX(0deg) scale(1);
+    filter: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes codexGlitchOut {
+  0% {
+    opacity: 1;
+    transform: translateX(0) skewX(0deg) scale(1);
+    filter: none;
+  }
+  30% {
+    opacity: 0.92;
+    transform: translateX(-10px) skewX(-4deg) scale(1.01, 0.96);
+    filter: brightness(1.4) hue-rotate(-30deg);
+  }
+  65% {
+    opacity: 0.65;
+    transform: translateX(14px) skewX(10deg) scale(1.04, 0.28);
+    filter: brightness(1.8) contrast(1.5) hue-rotate(40deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-22px) skewX(-18deg) scale(1.08, 0.04);
+    filter: brightness(2.2);
+  }
+}
+
+@keyframes codexViewGlitchSwap {
+  0% {
+    opacity: 0.35;
+    transform: translateX(-10px) skewX(-3.5deg);
+    filter: brightness(1.45) contrast(1.25) hue-rotate(28deg);
+  }
+  32% {
+    opacity: 0.85;
+    transform: translateX(7px) skewX(2deg);
+    filter: brightness(1.2) hue-rotate(-20deg);
+  }
+  62% {
+    opacity: 0.96;
+    transform: translateX(-3px) skewX(-0.8deg);
+    filter: brightness(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) skewX(0deg);
+    filter: none;
+  }
+}
+
+@keyframes codexScanBarSweep {
+  0% {
+    opacity: 0.85;
+    transform: translateY(-10%);
+  }
+  50% {
+    opacity: 0.55;
+    transform: translateY(55%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(115%);
+  }
+}
+
+.animate-screen-backdrop-in {
+  animation: screenBackdropIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-screen-backdrop-out {
+  animation: screenBackdropOut 210ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.animate-screen-panel-in [role="dialog"] > * {
+  animation: screenPanelIn 250ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-screen-panel-out [role="dialog"] > * {
+  animation: screenPanelOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.animate-title-in {
+  animation: titleScreenIn 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-title-out {
+  animation: titleScreenOut 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.animate-codex-glitch-in [role="dialog"] > * {
+  animation: codexGlitchIn 340ms steps(10, end) forwards;
+}
+
+.animate-codex-glitch-out [role="dialog"] > * {
+  animation: codexGlitchOut 240ms steps(8, end) forwards;
+}
+
+.animate-codex-view-glitch {
+  animation: codexViewGlitchSwap 220ms steps(6, end) forwards;
+}
+
+.animate-codex-scan-sweep {
+  animation: codexScanBarSweep 320ms linear forwards;
+}
+
+@keyframes tabContentIn {
+  0% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+.animate-tab-in {
+  animation: tabContentIn 210ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes achievementToastLifecycle {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  11% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+.animate-achievement-toast {
+  animation: achievementToastLifecycle 3400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity, transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-card-sway,
+  .animate-card-gentle-sway,
+  .animate-card-trio-pulse,
+  .animate-ficha-drop-3d,
+  .animate-ficha-idle-3d,
+  .animate-screen-backdrop-in,
+  .animate-screen-backdrop-out,
+  .animate-screen-panel-in [role="dialog"] > *,
+  .animate-screen-panel-out [role="dialog"] > *,
+  .animate-title-in,
+  .animate-title-out,
+  .animate-codex-glitch-in [role="dialog"] > *,
+  .animate-codex-glitch-out [role="dialog"] > *,
+  .animate-codex-view-glitch,
+  .animate-codex-scan-sweep,
+  .animate-tab-in,
+  .animate-achievement-toast {
+    animation: none;
+  }
 }
 
 .card-perspective {

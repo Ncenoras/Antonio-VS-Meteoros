@@ -4,6 +4,7 @@ export type GameState =
   | 'CODEX'
   | 'PLAYING'
   | 'LEVEL_UP'
+  | 'FICHA_UNLOCK'
   | 'PAUSED'
   | 'GAME_OVER';
 
@@ -28,7 +29,12 @@ export type CardIconKey =
   | 'flame'
   | 'layers'
   | 'bot'
-  | 'sparkles';
+  | 'sparkles'
+  | 'maximize-2'
+  | 'minimize-2'
+  | 'heart'
+  | 'award'
+  | 'coins';
 
 export interface CardDefinition {
   id: string;
@@ -36,7 +42,19 @@ export interface CardDefinition {
   description: string;
   rarity: CardRarity;
   icon: CardIconKey;
-  apply: (stats: PlayerStats, player: PlayerState) => void;
+  apply: (
+    stats: PlayerStats,
+    player: PlayerState,
+    powerMultiplier?: number
+  ) => void;
+}
+
+export interface FichaDefinition {
+  cardId: string;
+  name: string;
+  description: string;
+  rarity: CardRarity;
+  icon: CardIconKey;
 }
 
 export interface PlayerStats {
@@ -57,7 +75,12 @@ export interface PlayerStats {
   burnStacks: number; // 0 base -> +1 per card (50% normal damage/s per stack)
   cardChoicesBonus: number; // 0 base -> +1 per card
   droneCount: number; // 0 base -> +1 per card
+  droneDamageMultiplier: number; // 1.0 base -> boosted by Trio
   waveHealPercent: number; // 0 base -> permanent upgrade heal % after each wave
+  projectileSizeMultiplier: number; // 1.0 base -> +0.20 per card
+  playerScale: number; // 1.0 base -> *0.90 per card
+  critKillXpBonus: number; // 0 base -> +0.25 per card
+  coinMultiplier: number; // 1.0 base -> +0.10 per card
 }
 
 export interface PlayerState {
@@ -67,6 +90,7 @@ export interface PlayerState {
   vy: number;
   width: number;
   height: number;
+  scale: number;
   hp: number;
   facing: 1 | -1;
   onGround: boolean;
@@ -80,6 +104,9 @@ export interface PlayerState {
   squashY: number;
   scarfWave: number;
   slowTimer: number;
+  burnTimer: number;
+  burnTickAccum: number;
+  fichaFireRateTimer: number;
 }
 
 export type EnemyType =
@@ -89,7 +116,10 @@ export type EnemyType =
   | 'pallasito'
   | 'acondrito'
   | 'cometa'
-  | 'mesossiderito';
+  | 'mesossiderito'
+  | 'enstatito'
+  | 'eucrito'
+  | 'diogenito';
 
 export interface Enemy {
   id: number;
@@ -117,9 +147,22 @@ export interface Enemy {
   expressionSeed: number;
   hitIds: Set<number>; // projectile IDs already collided with
   isSplitChild?: boolean;
+  splitVariant?: 'basalt' | 'iron';
+  cloakTimer?: number;
+  cloakRevealTimer?: number;
+  cloakAlpha?: number;
+  markedTimer?: number;
+  spawnInvulnTimer?: number;
 }
 
-export type BossType = 'hoba' | 'tunguska' | 'chicxulub';
+export type BossType =
+  | 'hoba'
+  | 'tunguska'
+  | 'chicxulub'
+  | 'chelyabinsk'
+  | 'ensisheim'
+  | 'willamette'
+  | 'barringer';
 
 export interface Boss {
   id: number;
@@ -157,6 +200,42 @@ export interface Boss {
   hobaState: 'hover' | 'telegraph' | 'slamming' | 'grounded' | 'rising';
   hobaTimer: number;
   hobaVy: number;
+  spinAngle?: number;
+  chelyabinskState?: 'spinning' | 'charging_flash';
+  chelyabinskTimer?: number;
+  ensisheimState?:
+    | 'patrol'
+    | 'whip_windup'
+    | 'whipping'
+    | 'anchor_windup'
+    | 'pull_slam'
+    | 'grounded'
+    | 'rising';
+  ensisheimTimer?: number;
+  ensisheimVy?: number;
+  ensisheimWhipTargets?: Array<{ x: number; y: number }>;
+  ensisheimWhipHit?: boolean;
+  ensisheimAnchorPoints?: Array<{ x: number; y: number }>;
+  ensisheimNextAttack?: 'whip' | 'anchor';
+  willametteState?: 'patrol' | 'smoke_vent' | 'scrap_barrage';
+  willametteTimer?: number;
+  willametteScrapShotsLeft?: number;
+  willametteScrapCooldown?: number;
+  willametteNextAttack?: 'smoke' | 'scrap';
+  barringerState?:
+    | 'patrol'
+    | 'cactus_barrage'
+    | 'dive_windup'
+    | 'dive_down'
+    | 'dive_up'
+    | 'sandstorm';
+  barringerTimer?: number;
+  barringerCactusShotsLeft?: number;
+  barringerCactusCooldown?: number;
+  barringerDiveVx?: number;
+  barringerDiveVy?: number;
+  barringerNextAttack?: 'cactus' | 'dive' | 'sandstorm';
+  markedTimer?: number;
 }
 
 export interface ShootingStar {
@@ -174,16 +253,26 @@ export interface ShootingStar {
 
 export type ProjectileKind =
   | 'player_laser'
+  | 'reactive_shot'
   | 'shrapnel'
   | 'drone_laser'
   | 'olivine_crystal'
   | 'comet_ice'
+  | 'magma_ball'
+  | 'diogenito_reflected'
   | 'hoba_shockwave'
   | 'tunguska_orb'
   | 'tunguska_wave'
   | 'chicxulub_trex'
-  | 'chicxulub_raptor'
-  | 'chicxulub_triceratops';
+  | 'chicxulub_pterosaur'
+  | 'chicxulub_triceratops'
+  | 'chelyabinsk_ray'
+  | 'ensisheim_shockwave'
+  | 'willamette_smoke_rise'
+  | 'willamette_smoke_drop'
+  | 'willamette_scrap'
+  | 'barringer_cactus'
+  | 'barringer_thorn';
 
 export interface Projectile {
   id: number;
@@ -200,11 +289,32 @@ export interface Projectile {
   life: number;
   maxLife: number;
   angle: number;
+  spinSpeed?: number;
   gravity?: number;
   groundY?: number;
   bounceVy?: number;
+  bouncesLeft?: number;
+  scrapVariant?: 'bolt' | 'nail' | 'nut';
+  telegraphTimer?: number;
+  telegraphDuration?: number;
   facing?: 1 | -1;
+  age?: number;
+  steerDelay?: number;
+  steerEnd?: number;
+  turnRate?: number;
+  sizeScale?: number;
+  isOvercharged?: boolean;
+  homingTargetId?: number;
   trail: Array<{ x: number; y: number }>;
+}
+
+export interface LightningArc {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  life: number;
+  maxLife: number;
 }
 
 export interface Drone {
@@ -228,7 +338,14 @@ export interface Particle {
   life: number;
   maxLife: number;
   gravity?: number;
+  drag?: number;
   ring?: boolean;
+  ringSpeed?: number;
+  ringWidth?: number;
+  shape?: 'circle' | 'rock' | 'spark';
+  rotation?: number;
+  spin?: number;
+  outlineColor?: string;
 }
 
 export interface FloatingText {
@@ -272,16 +389,25 @@ export interface HudSnapshot {
   } | null;
   stats: PlayerStats;
   acquiredCards: Record<string, number>;
+  acquiredFichas: Record<string, boolean>;
+  nextUpgradeRareBonus: number;
+  nextUpgradeEpicBonus: number;
   waveBannerTimer: number;
   waveBannerDuration: number;
   waveBannerTitle: string;
   waveBannerSub: string;
+  fichaBannerTimer: number;
+  fichaBannerDuration: number;
+  fichaBannerName: string;
+  fichaBannerDesc: string;
+  fichaBannerIcon: CardIconKey | null;
   bossIntro: {
     name: string;
     epithet: string;
     type: BossType;
     visible: boolean;
   } | null;
+  controlsInverted?: boolean;
 }
 
 export interface RunSummary {
@@ -292,7 +418,10 @@ export interface RunSummary {
   bossesDefeated: number;
   durationSeconds: number;
   isNewRecord: boolean;
+  baseCoinsEarned: number;
+  coinBonusPercent: number;
   coinsEarned: number;
   totalCoins: number;
   acquiredCards: Record<string, number>;
+  acquiredFichas: Record<string, boolean>;
 }

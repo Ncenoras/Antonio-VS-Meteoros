@@ -103,6 +103,18 @@ export const UPGRADE_CARDS: CardDefinition[] = [
       player.hp = Math.min(stats.maxHp, player.hp + heal);
     },
   },
+  {
+    id: 'feixe_expandido',
+    name: 'Feixe Expandido',
+    description: '+20% de tamanho para os projéteis disparados por Antonio e drones.',
+    rarity: 'comum',
+    icon: 'maximize-2',
+    apply: (stats) => {
+      stats.projectileSizeMultiplier = Number(
+        (stats.projectileSizeMultiplier + 0.2).toFixed(2)
+      );
+    },
+  },
 
   // ================= RARAS (CARTAS LARANJAS) =================
   {
@@ -111,18 +123,20 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+1 de perfuração para os disparos atravessarem meteoros.',
     rarity: 'rara',
     icon: 'move-up',
-    apply: (stats) => {
-      stats.pierce += 1;
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.pierce = Number((stats.pierce + powerMultiplier).toFixed(2));
     },
   },
   {
     id: 'mira_cirurgica',
     name: 'Mira Cirúrgica',
-    description: '+10% de chance de dano crítico (+50% de dano extra).',
+    description: '+5% de chance de dano crítico (+50% de dano extra).',
     rarity: 'rara',
     icon: 'target',
-    apply: (stats) => {
-      stats.critChance = Number(Math.min(1, stats.critChance + 0.1).toFixed(2));
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.critChance = Number(
+        Math.min(1, stats.critChance + 0.05 * powerMultiplier).toFixed(3)
+      );
     },
   },
   {
@@ -131,8 +145,10 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+15% de dano crítico adicional nos acertos críticos.',
     rarity: 'rara',
     icon: 'swords',
-    apply: (stats) => {
-      stats.critBonusDamage = Number((stats.critBonusDamage + 0.15).toFixed(2));
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.critBonusDamage = Number(
+        (stats.critBonusDamage + 0.15 * powerMultiplier).toFixed(3)
+      );
     },
   },
   {
@@ -141,8 +157,8 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+4 balas extras disparadas em leque ao destruir um meteoro.',
     rarity: 'rara',
     icon: 'bomb',
-    apply: (stats) => {
-      stats.shrapnelCount += 4;
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.shrapnelCount += Math.round(4 * powerMultiplier);
     },
   },
   {
@@ -151,8 +167,10 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+1 pulo extra no ar para manobras evasivas.',
     rarity: 'rara',
     icon: 'chevrons-up',
-    apply: (stats) => {
-      stats.extraAirJumps += 1;
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.extraAirJumps = Number(
+        (stats.extraAirJumps + powerMultiplier).toFixed(2)
+      );
     },
   },
   {
@@ -161,10 +179,27 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+6% de chance de encontrar cartas épicas ao upar.',
     rarity: 'rara',
     icon: 'crown',
-    apply: (stats) => {
+    apply: (stats, _player, powerMultiplier = 1) => {
       stats.epicChanceBonus = Number(
-        Math.min(0.4, stats.epicChanceBonus + 0.06).toFixed(2)
+        Math.min(0.4, stats.epicChanceBonus + 0.06 * powerMultiplier).toFixed(3)
       );
+    },
+  },
+  {
+    id: 'traje_compacto',
+    name: 'Traje Compacto',
+    description:
+      'Antonio fica 10% menor para desviar com facilidade, mantendo velocidade e altura de pulo.',
+    rarity: 'rara',
+    icon: 'minimize-2',
+    apply: (stats, player, powerMultiplier = 1) => {
+      const reduction = 0.1 * powerMultiplier;
+      const nextScale = Math.max(
+        0.45,
+        Number((stats.playerScale * (1 - reduction)).toFixed(3))
+      );
+      stats.playerScale = nextScale;
+      player.scale = nextScale;
     },
   },
 
@@ -176,8 +211,8 @@ export const UPGRADE_CARDS: CardDefinition[] = [
       'Efeito de incineração: inimigos queimam por segundo após o acerto (50% do dano normal por acúmulo).',
     rarity: 'epica',
     icon: 'flame',
-    apply: (stats) => {
-      stats.burnStacks += 1;
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.burnStacks = Number((stats.burnStacks + powerMultiplier).toFixed(2));
     },
   },
   {
@@ -186,22 +221,41 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+1 opção extra de carta sempre que você subir de nível.',
     rarity: 'epica',
     icon: 'layers',
-    apply: (stats) => {
-      stats.cardChoicesBonus += 1;
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.cardChoicesBonus = Number(
+        (stats.cardChoicesBonus + powerMultiplier).toFixed(2)
+      );
     },
   },
   {
     id: 'robozinho_guardiao',
     name: 'Robôzinho Guardião',
     description:
-      'Cria um drone robótico que segue Antonio e dispara lasers na direção dos inimigos.',
+      'Cria 1 drone robótico que segue Antonio e dispara lasers com 50% do dano base.',
     rarity: 'epica',
     icon: 'bot',
-    apply: (stats) => {
+    apply: (stats, _player, powerMultiplier = 1) => {
       stats.droneCount += 1;
+      if (powerMultiplier > 1) {
+        stats.droneDamageMultiplier = Number(
+          (stats.droneDamageMultiplier * powerMultiplier).toFixed(3)
+        );
+      }
     },
   },
-  // ================= ESPECIAIS (CARTAS AMARELAS · ESTRELA CADENTE) =================
+  {
+    id: 'colheita_critica',
+    name: 'Colheita Crítica',
+    description: '+25% de XP ganho ao destruir um inimigo com dano crítico.',
+    rarity: 'epica',
+    icon: 'award',
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.critKillXpBonus = Number(
+        (stats.critKillXpBonus + 0.25 * powerMultiplier).toFixed(3)
+      );
+    },
+  },
+  // ================= LENDÁRIAS (CARTAS AMARELAS · ESTRELA CADENTE) =================
   {
     id: 'estrela_restauracao',
     name: 'Luz Restauradora',
@@ -251,6 +305,26 @@ export const UPGRADE_CARDS: CardDefinition[] = [
       );
     },
   },
+  {
+    id: 'estrela_fortuna',
+    name: 'Fortuna Estelar',
+    description: '+10% de moedas recebidas no final da partida.',
+    rarity: 'especial',
+    icon: 'coins',
+    apply: (stats) => {
+      stats.coinMultiplier = Number((stats.coinMultiplier + 0.1).toFixed(2));
+    },
+  },
+  {
+    id: 'estrela_sabedoria',
+    name: 'Sabedoria Cósmica',
+    description: '+10% de ganhos de XP ao destruir meteoros.',
+    rarity: 'especial',
+    icon: 'trending-up',
+    apply: (stats) => {
+      stats.xpMultiplier = Number((stats.xpMultiplier + 0.1).toFixed(2));
+    },
+  },
 ];
 
 export const SPECIAL_CARDS: CardDefinition[] = UPGRADE_CARDS.filter(
@@ -274,10 +348,19 @@ export function rollSpecialCards(): CardDefinition[] {
   return pool.slice(0, 2);
 }
 
-export function rollUpgradeCards(stats: PlayerStats): CardDefinition[] {
-  const count = 3 + stats.cardChoicesBonus;
-  const epicProb = Math.min(0.45, 0.05 + stats.epicChanceBonus);
-  const rareProb = Math.min(0.55, 0.18 + stats.rareChanceBonus);
+export function rollUpgradeCards(
+  stats: PlayerStats,
+  bonusRareChance = 0,
+  bonusEpicChance = 0,
+  excludedIds?: ReadonlySet<string>,
+  previousHandIds?: ReadonlySet<string>
+): CardDefinition[] {
+  const bonusChoices =
+    Math.floor(stats.cardChoicesBonus) +
+    (Math.random() < stats.cardChoicesBonus % 1 ? 1 : 0);
+  const count = 3 + bonusChoices;
+  const epicProb = Math.min(0.45, 0.05 + stats.epicChanceBonus + bonusEpicChance);
+  const rareProb = Math.min(0.65, 0.18 + stats.rareChanceBonus + bonusRareChance);
 
   const byRarity: Record<Exclude<CardRarity, 'especial'>, CardDefinition[]> = {
     comum: STANDARD_CARDS.filter((c) => c.rarity === 'comum'),
@@ -298,10 +381,33 @@ export function rollUpgradeCards(stats: PlayerStats): CardDefinition[] {
       } else if (roll < epicProb + rareProb) {
         rarity = 'rara';
       }
-      const pool = byRarity[rarity].filter((c) => !usedIds.has(c.id));
+      const pool = byRarity[rarity].filter(
+        (c) => !usedIds.has(c.id) && !(excludedIds && excludedIds.has(c.id))
+      );
       if (pool.length > 0) {
         picked = pool[Math.floor(Math.random() * pool.length)];
         break;
+      }
+    }
+
+    if (!picked) {
+      const unseenRemaining = STANDARD_CARDS.filter(
+        (c) => !usedIds.has(c.id) && !(excludedIds && excludedIds.has(c.id))
+      );
+      if (unseenRemaining.length > 0) {
+        picked =
+          unseenRemaining[Math.floor(Math.random() * unseenRemaining.length)];
+      }
+    }
+
+    if (!picked) {
+      const notInPrevHand = STANDARD_CARDS.filter(
+        (c) =>
+          !usedIds.has(c.id) && !(previousHandIds && previousHandIds.has(c.id))
+      );
+      if (notInPrevHand.length > 0) {
+        picked =
+          notInPrevHand[Math.floor(Math.random() * notInPrevHand.length)];
       }
     }
 

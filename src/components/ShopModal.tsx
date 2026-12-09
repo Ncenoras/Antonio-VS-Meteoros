@@ -124,9 +124,9 @@ export function ShopModal({
                 role="tab"
                 aria-selected={filter === 'todas'}
                 onClick={() => setFilter('todas')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   filter === 'todas'
-                    ? 'bg-slate-800 text-slate-50'
+                    ? 'bg-slate-800 text-slate-50 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -137,9 +137,9 @@ export function ShopModal({
                 role="tab"
                 aria-selected={filter === 'comum'}
                 onClick={() => setFilter('comum')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   filter === 'comum'
-                    ? 'bg-sky-500 text-slate-950'
+                    ? 'bg-sky-500 text-slate-950 shadow-sm'
                     : 'text-slate-400 hover:text-sky-300'
                 }`}
               >
@@ -150,9 +150,9 @@ export function ShopModal({
                 role="tab"
                 aria-selected={filter === 'rara'}
                 onClick={() => setFilter('rara')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   filter === 'rara'
-                    ? 'bg-orange-500 text-slate-950'
+                    ? 'bg-orange-500 text-slate-950 shadow-sm'
                     : 'text-slate-400 hover:text-orange-300'
                 }`}
               >
@@ -170,19 +170,18 @@ export function ShopModal({
         </div>
 
         {/* Categorized Upgrades Grid */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-8">
-          <p className="text-xs sm:text-sm text-slate-400 -mb-2">
-            Melhorias permanentes aplicadas desde o início de todas as partidas
-            (3 níveis por melhoria).
-          </p>
-
+        <div className="flex-1 overflow-y-auto p-5 sm:p-7">
+          <div key={filter} className="space-y-8 animate-tab-in">
           {sectionsToRender.map(({ category, items }) => {
             const theme = CATEGORY_CONFIG[category];
             const totalLevels = items.reduce(
               (acc, item) => acc + (upgradeLevels[item.id] || 0),
               0
             );
-            const maxPossibleLevels = items.length * 3;
+            const maxPossibleLevels = items.reduce(
+              (acc, item) => acc + item.maxLevel,
+              0
+            );
 
             return (
               <section key={category} aria-label={theme.title}>
@@ -253,9 +252,9 @@ export function ShopModal({
                             {item.effectLabel}
                           </p>
 
-                          {/* 3-level progress bar */}
-                          <div className="grid grid-cols-3 gap-1.5 mb-4">
-                            {[1, 2, 3].map((lvl) => (
+                          {/* 5-level progress bar */}
+                          <div className="grid grid-cols-5 gap-1.5 mb-4">
+                            {[1, 2, 3, 4, 5].map((lvl) => (
                               <div
                                 key={lvl}
                                 className={`h-1.5 rounded-full transition-colors ${
@@ -301,6 +300,7 @@ export function ShopModal({
               </section>
             );
           })}
+          </div>
         </div>
       </div>
     </div>

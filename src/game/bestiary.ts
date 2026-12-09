@@ -31,7 +31,7 @@ const RARITY_LABELS: Record<CardRarity, string> = {
   comum: 'Comum · Carta Azul',
   rara: 'Rara · Carta Laranja',
   epica: 'Épica · Carta Roxa',
-  especial: 'Especial · Carta Amarela',
+  especial: 'Lendária · Carta Amarela',
 };
 
 const CARD_META: Record<string, Omit<CardBestiaryMeta, 'rarityLabel'>> = {
@@ -89,6 +89,12 @@ const CARD_META: Record<string, Omit<CardBestiaryMeta, 'rarityLabel'>> = {
     loreAndTactics:
       'Cápsula de emergência alimentada por luz estelar comprimida. Ideal para se recuperar logo após ondas pesadas de Acondritos ou um chefe difícil.',
   },
+  feixe_expandido: {
+    baseChance: 'Alta (Pool Comum · 77% base)',
+    stackingRule: 'Acumula +20% no tamanho visual e na área de impacto dos disparos aliados.',
+    loreAndTactics:
+      'Lente colimadora de abertura larga que engrossa lasers, tiros de drones e estilhaços, facilitando acertar Carbonáceos velozes e alvos no limite da tela.',
+  },
   laser_perfurante: {
     baseChance: 'Média (Pool Rara · 18% base)',
     stackingRule: 'Cada carta permite que o laser atravesse +1 inimigo adicional.',
@@ -97,7 +103,7 @@ const CARD_META: Record<string, Omit<CardBestiaryMeta, 'rarityLabel'>> = {
   },
   mira_cirurgica: {
     baseChance: 'Média (Pool Rara · 18% base)',
-    stackingRule: 'Soma +10% de chance crítica (até 100%). Críticos causam +50% de dano base.',
+    stackingRule: 'Soma +5% de chance crítica (até 100%). Críticos causam +50% de dano base.',
     loreAndTactics:
       'Sensores ópticos integrados ao visor de Antonio que miram diretamente nas fissuras estruturais de cada asteroide.',
   },
@@ -111,7 +117,7 @@ const CARD_META: Record<string, Omit<CardBestiaryMeta, 'rarityLabel'>> = {
     baseChance: 'Média (Pool Rara · 18% base)',
     stackingRule: 'Adiciona +4 projéteis azuis de alcance infinito por explosão de meteoro.',
     loreAndTactics:
-      'Converte a energia restante do meteoro destruído em um leque de fragmentos azuis teleguiados pelo campo, limpando inimigos próximos automaticamente.',
+      'Converte a energia restante do meteoro destruído em um leque de fragmentos azuis que varrem o campo ao redor automaticamente.',
   },
   propulsor_aereo: {
     baseChance: 'Média (Pool Rara · 18% base)',
@@ -124,6 +130,12 @@ const CARD_META: Record<string, Omit<CardBestiaryMeta, 'rarityLabel'>> = {
     stackingRule: 'Adiciona +6% de chance de cartas Épicas (máximo de +40% de bônus).',
     loreAndTactics:
       'Sintonizador quântico que abre canal direto com protótipos experimentais roxos ao subir de nível.',
+  },
+  traje_compacto: {
+    baseChance: 'Média (Pool Rara · 18% base)',
+    stackingRule: 'Reduz o tamanho de Antonio e sua caixa de colisão em 10% multiplicativos (até 45% do tamanho original), mantendo velocidade e salto intactos.',
+    loreAndTactics:
+      'Compressão gravitacional aplicada apenas ao traje espacial. Diminui o perfil exposto de Antonio para passar com folga entre projéteis, correntes e raios dos chefes.',
   },
   chama_solar: {
     baseChance: 'Baixa (Pool Épica · 5% base)',
@@ -142,6 +154,12 @@ const CARD_META: Record<string, Omit<CardBestiaryMeta, 'rarityLabel'>> = {
     stackingRule: 'Invoca +1 drone autônomo permanente (cada tiro causa 50% do dano base do jogador).',
     loreAndTactics:
       'Pequenos autômatos orbitais fiéis que acompanham Antonio, miram automaticamente no alvo mais próximo e ajudam a segurar múltiplos ângulos.',
+  },
+  colheita_critica: {
+    baseChance: 'Baixa (Pool Épica · 5% base)',
+    stackingRule: 'Concede +25% de XP extra por carta sempre que um inimigo ou chefe for destruído com dano crítico.',
+    loreAndTactics:
+      'Condensador de plasma que cristaliza o excesso de impacto crítico em experiência direta, acelerando drasticamente os níveis em builds de acerto crítico.',
   },
   estrela_restauracao: {
     baseChance: 'Estrela Cadente (2 opções aleatórias)',
@@ -166,6 +184,18 @@ const CARD_META: Record<string, Omit<CardBestiaryMeta, 'rarityLabel'>> = {
     stackingRule: 'Concedida ao acertar uma Estrela Cadente. Soma +4% de chance de cartas Épicas.',
     loreAndTactics:
       'Centelha de supernova raríssima que aumenta as chances de encontrar protótipos roxos ao subir de nível.',
+  },
+  estrela_fortuna: {
+    baseChance: 'Estrela Cadente (2 opções aleatórias)',
+    stackingRule: 'Concedida ao acertar uma Estrela Cadente. Soma +10% às moedas ganhas ao final da partida.',
+    loreAndTactics:
+      'Núcleo dourado de estrela cadente que catalisa recompensas espaciais extras quando Antonio retorna da missão.',
+  },
+  estrela_sabedoria: {
+    baseChance: 'Estrela Cadente (2 opções aleatórias)',
+    stackingRule: 'Concedida ao acertar uma Estrela Cadente. Soma +10% aos ganhos de XP.',
+    loreAndTactics:
+      'Poeira estelar carregada de conhecimento antigo que acelera a evolução e o desbloqueio de cartas em cada partida.',
   },
 };
 
@@ -199,7 +229,7 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     id: 'carbonaceo',
     name: 'Carbonáceo',
     classification: 'Meteoro',
-    waveAppearance: 'Onda 5+',
+    waveAppearance: 'Onda 6+',
     hp: '3',
     damage: '15 (Contato / Base)',
     gameplayDescription:
@@ -225,7 +255,7 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     id: 'acondrito',
     name: 'Acondrito',
     classification: 'Meteoro',
-    waveAppearance: 'Onda 15+',
+    waveAppearance: 'Onda 16+',
     hp: '14',
     damage: '30 (Explosão/Contato) · 50 (Base)',
     gameplayDescription:
@@ -251,7 +281,7 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     id: 'cometa',
     name: 'Cometa',
     classification: 'Meteoro',
-    waveAppearance: 'Onda 25+',
+    waveAppearance: 'Onda 26+',
     hp: '10',
     damage: '5 (Projétil + Lentidão 3s) · 30 (Contato / Base)',
     gameplayDescription:
@@ -268,17 +298,56 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     hp: '20 (Divide em 2x 10)',
     damage: '30 (Metades causam 15)',
     gameplayDescription:
-      'Meteoro híbrido resistente. Quando destruído, se parte em dois meteoros menores e mais rápidos, cada um com metade da vida e do dano originais.',
+      'Meteoro híbrido resistente. Quando destruído, se divide em um meteoro de basalto triste e um meteoro de ferro feliz, mais rápidos, imunes por 0,5 segundo após surgirem e com metade da vida e do dano originais.',
     loreDescription:
       'Nascido da colisão impossível entre um fragmento de basalto vulcânico e uma placa de liga metálica espacial, o Mesossiderito carrega duas personalidades presas no mesmo corpo: o lado rochoso detesta cair na atmosfera, enquanto o lado metálico se diverte em cada queda — até se separarem em dupla.',
     accentColor: '#94a3b8',
+  },
+  {
+    id: 'enstatito',
+    name: 'Enstatito',
+    classification: 'Meteoro',
+    waveAppearance: 'Onda 36+',
+    hp: '18',
+    damage: '25 (Contato / Base)',
+    gameplayDescription:
+      'Entra visível na tela e ativa sua camuflagem óptica 1 segundo depois, distorcendo levemente o fundo atrás de si como vidro. Cada disparo recebido faz a camuflagem falhar por 0,2 segundos.',
+    loreDescription:
+      'Cristalizados sob calor extremo próximo a estrelas jovens, os Enstatitos possuem uma casca mineral translúcida de silicato que dobra a luz ao redor de seus corpos. Predadores pacientes de olhar reptiliano, eles aproveitam a própria refração cósmica para cruzar o céu quase invisíveis até o impacto.',
+    accentColor: '#a3e635',
+  },
+  {
+    id: 'eucrito',
+    name: 'Eucrito',
+    classification: 'Meteoro',
+    waveAppearance: 'Onda 41+',
+    hp: '22',
+    damage: '10 (Bola de Magma + Incineração 2/s por 5s) · 30 (Contato / Base)',
+    gameplayDescription:
+      'Atirador vulcânico resistente que dispara bolas de magma contra Antonio. Tanto o contato quanto suas bolas de magma deixam Antonio com incineração (2 de dano por segundo durante 5 segundos), e ele é totalmente imune ao efeito de incineração causado pelo jogador.',
+    loreDescription:
+      'Fragmentos da crosta basáltica de antigos protoplanetas que nunca cessaram suas erupções. Cobertos por rocha escura fendida com rios de lava incandescente, os Eucritos carregam um calor tão extremo que qualquer chama lançada contra eles apenas se mistura à sua própria fornalha interna.',
+    accentColor: '#fb923c',
+  },
+  {
+    id: 'diogenito',
+    name: 'Diogenito',
+    classification: 'Meteoro',
+    waveAppearance: 'Onda 51+',
+    hp: '100',
+    damage: '15 (Tiro Refletido) · 50 (Contato / Base)',
+    gameplayDescription:
+      'Colosso lento de rocha escura ultradensa com 100 de vida. Todo projétil aliado que o acerta causa dano normalmente, mas é refletido com brilho avermelhado diretamente contra Antonio causando 15 de dano, além de causar 50 de dano no contato ou impacto na base.',
+    loreDescription:
+      'Arrancados das profundezas abissais do manto de grandes asteroides diferenciados, os Diogenitos são monólitos de rocha negra cristalizada sob pressões esmagadoras. Sua superfície mineral escura funciona como um espelho gravitacional imperfeito, ricocheteando disparos de energia de volta em raios escarlates contra quem ousar atacá-los parado.',
+    accentColor: '#ef4444',
   },
   {
     id: 'hoba',
     name: 'Hoba, A Muralha Plana',
     classification: 'Chefe',
     waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
-    hp: '140 na Onda 10 (dobra a cada 10 ondas)',
+    hp: '300 na Onda 10 (dobra a cada 10 ondas)',
     damage: '15 (Ondas de Choque) · 25 (Esmagamento)',
     gameplayDescription:
       'Flutua diretamente acima de Antonio acompanhando seus passos antes de despencar em queda livre sobre o solo. Ao colidir com a base, dispara ondas sísmicas para os dois lados e sobe novamente.',
@@ -291,7 +360,7 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     name: 'Tunguska, O Impacto Fantasma',
     classification: 'Chefe',
     waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
-    hp: '140 na Onda 10 (dobra a cada 10 ondas)',
+    hp: '300 na Onda 10 (dobra a cada 10 ondas)',
     damage: '12 (Orbes) · 15 (Ondas) · 25 (Contato)',
     gameplayDescription:
       'Move-se em trajetórias em formato de 8 no céu e se teleporta com fade-in/fade-out entre regiões. Dispara rajadas de orbes roxos e envia ondas rochosas espectrais rente ao chão para forçar saltos.',
@@ -304,12 +373,64 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     name: 'Chicxulub, O Exterminador',
     classification: 'Chefe',
     waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
-    hp: '140 na Onda 10 (dobra a cada 10 ondas)',
-    damage: '14 (T-Rex) · 15 (Raptor) · 18 (Tricerátops) · 25 (Contato)',
+    hp: '300 na Onda 10 (+50% a cada 10 ondas)',
+    damage: '14 (T-Rex) · 15 (Pterossauro) · 18 (Tricerátops) · 25 (Contato)',
     gameplayDescription:
-      'Patrulha de um lado ao outro no topo da arena lançando almas flamejantes de Tiranossauros. Também invoca espíritos de Raptores que saltam pelo chão e Tricerátopos fantasmas em disparada reta.',
+      'Patrulha de um lado ao outro no topo da arena lançando almas flamejantes de Tiranossauros. Também invoca Pterossauros fantasmas que voam baixo no céu — passe por baixo deles — e Tricerátopos em disparada reta pelo chão.',
     loreDescription:
-      'Um pedaço colossal da rocha que encerrou a Era Mesozoica, reerguido no espaço profundo com um ecossistema inteiro petrificado em sua crosta. Vulcões ativos, palmeiras ancestrais e espíritos inquietos de dinossauros marcham sobre suas costas enquanto o colosso busca repetir a extinção.',
+      'Um pedaço colossal da rocha que encerrou a Era Mesozoica, reerguido no espaço profundo com um ecossistema inteiro petrificado em sua crosta. Vulcões ativos, palmeiras ancestrais e espíritos inquietos de dinossauros cruzam seu domínio enquanto o colosso busca repetir a extinção.',
     accentColor: '#f59e0b',
+  },
+  {
+    id: 'chelyabinsk',
+    name: 'Chelyabinsk, A Flashbang Natural',
+    classification: 'Chefe',
+    waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
+    hp: '300 na Onda 10 (+50% a cada 10 ondas)',
+    damage: '12 (Raios Guiados) · 13 (Clarão) · 25 (Contato)',
+    gameplayDescription:
+      'Gira continuamente pelo céu disparando rajadas de raios luminosos que saem em linha reta e logo passam a se curvar na direção de Antonio. Periodicamente concentra brilho intenso e explode como uma flashbang, deixando a tela inteira branca até retornar ao normal aos poucos.',
+    loreDescription:
+      'Um fragmento estelar hipercompactado que atravessou uma nebulosa superaquecida em velocidade absurda. Sem qualquer expressão além das frestas cegantes de luz branca que escapam pelos olhos e boca, Chelyabinsk irradia tanta energia que até os sensores orbitais perdem a imagem quando ele detona.',
+    accentColor: '#fef08a',
+  },
+  {
+    id: 'ensisheim',
+    name: 'Ensisheim, O Prisioneiro',
+    classification: 'Chefe',
+    waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
+    hp: '300 na Onda 10 (+50% a cada 10 ondas)',
+    damage: '16 (Chicotada / Onda) · 25 (Impacto Ancorado)',
+    gameplayDescription:
+      'Meteoro acinzentado preso por grossas correntes que cobrem até sua boca, deixando apenas seus olhos amarelos visíveis. Alterna entre chicotadas rápidas de corrente contra Antonio e um golpe em que crava as correntes no chão e puxa o próprio corpo com tudo para esmagar o solo.',
+    loreDescription:
+      'Segundo lendas espaciais, antigas sentinelas cósmicas envolveram este bloco de ferro cinzento com correntes gravitacionais para conter sua fúria destrutiva. Séculos à deriva apenas transformaram sua prisão em armamento pesado: guiado só pelo brilho implacável dos olhos amarelos, Ensisheim transforma cada elo em chicote e âncora.',
+    accentColor: '#facc15',
+  },
+  {
+    id: 'willamette',
+    name: 'Willamette, O Colosso de Ferro',
+    classification: 'Chefe',
+    waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
+    hp: '300 na Onda 10 (+50% a cada 10 ondas)',
+    damage: '14 (Nuvem Tóxica / Sucata) · 25 (Contato)',
+    gameplayDescription:
+      'Fornalha espacial exausta composta por placas de aço limpas e enferrujadas, com quatro chaminés traseiras que expelem fumaça contínua. Alterna entre soltar nuvens de fumaça para o topo da tela que despencam em locais variados com aviso prévio no chão, e disparar grandes parafusos, pregos e porcas que quicam 2 vezes no solo antes de cair para fora da tela.',
+    loreDescription:
+      'Construído ao redor de um colossal núcleo ferro-níquel corroído por eras de poeira oxidada, Willamette lembra uma antiga fábrica siderúrgica movida a carvão e cansaço. Suas olheiras enferrujadas refletem séculos operando sem descanso entre fornalhas estelares, despejando fuligem tóxica e toneladas de sucata pesada sobre qualquer planeta no caminho.',
+    accentColor: '#ea580c',
+  },
+  {
+    id: 'barringer',
+    name: 'Barringer, O Titã Desértico',
+    classification: 'Chefe',
+    waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
+    hp: '300 na Onda 10 (+50% a cada 10 ondas)',
+    damage: '14 (Cacto) · 11 (Espinhos) · 25 (Investida Diagonal)',
+    gameplayDescription:
+      'Corpo arredondado de rocha arenosa dourada cercado por montanhas áridas e cactos. Dispara cactos logo abaixo de si que explodem em espinhos ao atingir o solo, executa mergulhos e subidas diagonais sem gerar ondas de choque e invoca uma Tempestade de Areia que inverte a direção de Antonio até a próxima tempestade ou sua derrota.',
+    loreDescription:
+      'Forjado pela colisão que rasgou uma cratera milenar no coração de um deserto escaldante, Barringer ergueu-se levando dunas, cânions alaranjados e cactos espinhosos incrustados em sua crosta arredondada. Quando desperta sua tempestade de areia, os ventos giram a bússola espacial ao contrário e confundem até os pilotos mais experientes.',
+    accentColor: '#eab308',
   },
 ];

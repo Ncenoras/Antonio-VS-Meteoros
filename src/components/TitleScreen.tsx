@@ -1,9 +1,10 @@
-import { Database, Play, Settings, ShoppingBag } from 'lucide-react';
+import { Database, Play, Settings, ShoppingBag, Trophy } from 'lucide-react';
 
 interface TitleScreenProps {
   onPlay: () => void;
   onOpenShop: () => void;
   onOpenSettings: () => void;
+  onOpenAchievements: () => void;
   onOpenCodex: () => void;
 }
 
@@ -11,6 +12,7 @@ export function TitleScreen({
   onPlay,
   onOpenShop,
   onOpenSettings,
+  onOpenAchievements,
   onOpenCodex,
 }: TitleScreenProps) {
   return (
@@ -43,7 +45,7 @@ export function TitleScreen({
           </h1>
         </header>
 
-        {/* Center: Two side-by-side buttons (Jogar / Loja) + rounded-square Settings & Dados buttons below */}
+        {/* Center: Two side-by-side buttons (Jogar / Loja) + rounded-square action buttons below */}
         <div className="pointer-events-auto flex flex-col items-center gap-4">
         <div className="flex items-center justify-center gap-4 sm:gap-6">
           <button
@@ -66,6 +68,16 @@ export function TitleScreen({
         </div>
 
         <div className="flex items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onOpenAchievements}
+            aria-label="Conquistas"
+            title="Conquistas"
+            className="w-12 h-12 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-purple-400/50 hover:border-purple-300 text-purple-300 flex items-center justify-center backdrop-blur-md transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
+          >
+            <Trophy className="w-5 h-5" />
+          </button>
+
           <button
             type="button"
             onClick={onOpenSettings}

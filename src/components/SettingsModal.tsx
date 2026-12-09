@@ -164,7 +164,7 @@ export function SettingsModal({
                 setActiveTab('volume');
                 setStatusMsg(null);
               }}
-              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
                 activeTab === 'volume'
                   ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40'
                   : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -180,7 +180,7 @@ export function SettingsModal({
                 setActiveTab('tela');
                 setStatusMsg(null);
               }}
-              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
                 activeTab === 'tela'
                   ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40'
                   : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -197,7 +197,7 @@ export function SettingsModal({
                 setStatusMsg(null);
                 setWipeStep('idle');
               }}
-              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
                 activeTab === 'save'
                   ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40'
                   : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -210,7 +210,8 @@ export function SettingsModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto p-6">
+          <div key={activeTab} className="space-y-5 animate-tab-in">
           {activeTab === 'volume' && (
             <div className="space-y-4">
               <VolumeControlRow
@@ -462,6 +463,7 @@ export function SettingsModal({
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>

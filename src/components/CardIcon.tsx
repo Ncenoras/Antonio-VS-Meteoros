@@ -1,14 +1,19 @@
 import {
   ArrowUpCircle,
+  Award,
   Bomb,
   Bot,
   ChevronsUp,
+  Coins,
   Compass,
   Crosshair,
   Crown,
   Flame,
+  Heart,
   HeartPulse,
   Layers,
+  Maximize2,
+  Minimize2,
   MoveUp,
   Rocket,
   ShieldPlus,
@@ -66,5 +71,15 @@ export function CardIcon({ icon, className = 'w-7 h-7' }: CardIconProps) {
       return <Bot className={className} />;
     case 'sparkles':
       return <Sparkles className={className} />;
+    case 'maximize-2':
+      return <Maximize2 className={className} />;
+    case 'minimize-2':
+      return <Minimize2 className={className} />;
+    case 'heart':
+      return <Heart className={className} />;
+    case 'award':
+      return <Award className={className} />;
+    case 'coins':
+      return <Coins className={className} />;
   }
 }

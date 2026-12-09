@@ -7,6 +7,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { HudSnapshot } from '../game/types';
+import { CardIcon } from './CardIcon';
 
 interface GameHUDProps {
   hud: HudSnapshot;
@@ -57,6 +58,14 @@ export function GameHUD({ hud, onPause }: GameHUDProps) {
   const waveBannerOpacity =
     hud.waveBannerTimer > 0 ? Math.min(fadeIn, fadeOut) : 0;
   const waveBannerShift = (1 - waveBannerOpacity) * -10;
+
+  const fichaDuration = Math.max(0.8, hud.fichaBannerDuration || 3.2);
+  const fichaElapsed = Math.max(0, fichaDuration - hud.fichaBannerTimer);
+  const fichaFadeIn = Math.min(1, fichaElapsed / 0.25);
+  const fichaFadeOut = Math.min(1, Math.max(0, hud.fichaBannerTimer / 0.45));
+  const fichaBannerOpacity =
+    hud.fichaBannerTimer > 0 ? Math.min(fichaFadeIn, fichaFadeOut) : 0;
+  const fichaBannerShift = (1 - fichaBannerOpacity) * -10;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-20 p-3 sm:p-4 flex flex-col gap-3">
@@ -166,7 +175,15 @@ export function GameHUD({ hud, onPause }: GameHUDProps) {
               ? 'border-sky-400/45'
               : hud.boss.type === 'tunguska'
                 ? 'border-purple-500/40'
-                : 'border-amber-500/40'
+                : hud.boss.type === 'chelyabinsk'
+                  ? 'border-yellow-200/60'
+                  : hud.boss.type === 'ensisheim'
+                    ? 'border-slate-400/55'
+                    : hud.boss.type === 'willamette'
+                      ? 'border-orange-700/65'
+                      : hud.boss.type === 'barringer'
+                        ? 'border-amber-400/65'
+                        : 'border-amber-500/40'
           }`}
         >
           <div className="flex items-center justify-between gap-3 mb-1.5">
@@ -177,7 +194,15 @@ export function GameHUD({ hud, onPause }: GameHUDProps) {
                     ? 'text-sky-300'
                     : hud.boss.type === 'tunguska'
                       ? 'text-purple-400'
-                      : 'text-amber-400'
+                      : hud.boss.type === 'chelyabinsk'
+                        ? 'text-yellow-100'
+                        : hud.boss.type === 'ensisheim'
+                          ? 'text-yellow-400'
+                          : hud.boss.type === 'willamette'
+                            ? 'text-orange-400'
+                            : hud.boss.type === 'barringer'
+                              ? 'text-yellow-300'
+                              : 'text-amber-400'
                 }`}
               />
               <span className="font-display font-bold text-sm text-slate-100 truncate">
@@ -201,13 +226,30 @@ export function GameHUD({ hud, onPause }: GameHUDProps) {
                   ? 'bg-gradient-to-r from-slate-400 via-sky-400 to-cyan-300'
                   : hud.boss.type === 'tunguska'
                     ? 'bg-gradient-to-r from-purple-600 to-fuchsia-400'
-                    : 'bg-gradient-to-r from-amber-600 to-orange-400'
+                    : hud.boss.type === 'chelyabinsk'
+                      ? 'bg-gradient-to-r from-amber-300 via-yellow-100 to-white'
+                      : hud.boss.type === 'ensisheim'
+                        ? 'bg-gradient-to-r from-slate-600 via-slate-400 to-yellow-400'
+                        : hud.boss.type === 'willamette'
+                          ? 'bg-gradient-to-r from-zinc-500 via-orange-700 to-amber-500'
+                          : hud.boss.type === 'barringer'
+                            ? 'bg-gradient-to-r from-amber-600 via-yellow-400 to-emerald-400'
+                            : 'bg-gradient-to-r from-amber-600 to-orange-400'
               }`}
               style={{
                 width: `${bossHpPct}%`,
               }}
             />
           </div>
+        </div>
+      )}
+
+      {/* Sandstorm Inverted Controls Indicator */}
+      {hud.controlsInverted && (
+        <div className="mx-auto bg-amber-950/88 border border-amber-400/70 rounded-lg px-4 py-1.5 backdrop-blur-sm shadow-[0_6px_22px_rgba(245,158,11,0.28)]">
+          <span className="font-mono-tabular text-xs font-bold tracking-wide text-amber-200">
+            Tempestade de Areia · Direção Invertida
+          </span>
         </div>
       )}
 
@@ -227,6 +269,31 @@ export function GameHUD({ hud, onPause }: GameHUDProps) {
         </div>
       )}
 
+      {/* Ficha Unlocked Notification Banner */}
+      {hud.fichaBannerTimer > 0 && hud.fichaBannerName && (
+        <div
+          className="mx-auto mt-1 flex items-center gap-3 bg-slate-950/90 border border-amber-400/65 rounded-xl px-5 py-3 backdrop-blur-md shadow-[0_8px_28px_rgba(250,204,21,0.22)] transition-[opacity,transform] duration-150 ease-out max-w-lg"
+          style={{
+            opacity: fichaBannerOpacity,
+            transform: `translateY(${fichaBannerShift.toFixed(1)}px)`,
+          }}
+        >
+          {hud.fichaBannerIcon && (
+            <div className="w-10 h-10 rounded-lg bg-amber-950/80 border border-amber-400/55 flex items-center justify-center text-amber-300 shrink-0">
+              <CardIcon icon={hud.fichaBannerIcon} className="w-5 h-5" />
+            </div>
+          )}
+          <div className="min-w-0 text-left">
+            <div className="font-mono-tabular text-[11px] font-bold text-amber-300">
+              Ficha Desbloqueada · {hud.fichaBannerName.replace(/^Ficha:\s*/, '')}
+            </div>
+            <div className="text-xs text-slate-100 leading-snug mt-0.5">
+              {hud.fichaBannerDesc}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Cinematic Boss Entrance Title in Bottom-Right Corner during Roar Zoom */}
       {hud.bossIntro && (
         <div
@@ -242,7 +309,15 @@ export function GameHUD({ hud, onPause }: GameHUDProps) {
                 ? 'text-sky-300 drop-shadow-[0_2px_10px_rgba(56,189,248,0.75)]'
                 : hud.bossIntro.type === 'tunguska'
                   ? 'text-purple-300 drop-shadow-[0_2px_10px_rgba(192,132,252,0.75)]'
-                  : 'text-amber-300 drop-shadow-[0_2px_10px_rgba(245,158,11,0.75)]'
+                  : hud.bossIntro.type === 'chelyabinsk'
+                    ? 'text-yellow-100 drop-shadow-[0_2px_12px_rgba(254,240,138,0.85)]'
+                    : hud.bossIntro.type === 'ensisheim'
+                      ? 'text-yellow-300 drop-shadow-[0_2px_10px_rgba(250,204,21,0.75)]'
+                      : hud.bossIntro.type === 'willamette'
+                        ? 'text-orange-400 drop-shadow-[0_2px_10px_rgba(234,88,12,0.8)]'
+                        : hud.bossIntro.type === 'barringer'
+                          ? 'text-yellow-300 drop-shadow-[0_2px_10px_rgba(234,179,8,0.82)]'
+                          : 'text-amber-300 drop-shadow-[0_2px_10px_rgba(245,158,11,0.75)]'
             }`}
           >
             {hud.bossIntro.epithet}
@@ -253,7 +328,15 @@ export function GameHUD({ hud, onPause }: GameHUDProps) {
                 ? 'drop-shadow-[0_4px_24px_rgba(56,189,248,0.75)]'
                 : hud.bossIntro.type === 'tunguska'
                   ? 'drop-shadow-[0_4px_24px_rgba(168,85,247,0.8)]'
-                  : 'drop-shadow-[0_4px_24px_rgba(249,115,22,0.8)]'
+                  : hud.bossIntro.type === 'chelyabinsk'
+                    ? 'drop-shadow-[0_4px_26px_rgba(255,255,255,0.85)]'
+                    : hud.bossIntro.type === 'ensisheim'
+                      ? 'drop-shadow-[0_4px_24px_rgba(148,163,184,0.8)]'
+                      : hud.bossIntro.type === 'willamette'
+                        ? 'drop-shadow-[0_4px_24px_rgba(194,65,12,0.85)]'
+                        : hud.bossIntro.type === 'barringer'
+                          ? 'drop-shadow-[0_4px_24px_rgba(217,119,6,0.88)]'
+                          : 'drop-shadow-[0_4px_24px_rgba(249,115,22,0.8)]'
             }`}
           >
             {hud.bossIntro.name}
@@ -264,7 +347,15 @@ export function GameHUD({ hud, onPause }: GameHUDProps) {
                 ? 'bg-gradient-to-l from-sky-400 to-transparent'
                 : hud.bossIntro.type === 'tunguska'
                   ? 'bg-gradient-to-l from-purple-400 to-transparent'
-                  : 'bg-gradient-to-l from-amber-400 to-transparent'
+                  : hud.bossIntro.type === 'chelyabinsk'
+                    ? 'bg-gradient-to-l from-white via-yellow-200 to-transparent'
+                    : hud.bossIntro.type === 'ensisheim'
+                      ? 'bg-gradient-to-l from-yellow-400 via-slate-400 to-transparent'
+                      : hud.bossIntro.type === 'willamette'
+                        ? 'bg-gradient-to-l from-orange-500 via-zinc-400 to-transparent'
+                        : hud.bossIntro.type === 'barringer'
+                          ? 'bg-gradient-to-l from-yellow-400 via-amber-500 to-transparent'
+                          : 'bg-gradient-to-l from-amber-400 to-transparent'
             }`}
           />
         </div>

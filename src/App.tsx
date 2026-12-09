@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Trophy } from 'lucide-react';
+import { AchievementsModal } from './components/AchievementsModal';
 import { CodexModal } from './components/CodexModal';
+import { FichaUnlockModal } from './components/FichaUnlockModal';
 import { GameHUD } from './components/GameHUD';
 import { GameOverModal } from './components/GameOverModal';
 import { PauseModal } from './components/PauseModal';
+import { ScreenTransition } from './components/ScreenTransition';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
 import { UpgradeCardModal } from './components/UpgradeCardModal';
+import {
+  AchievementDef,
+  AchievementProgressState,
+  loadAchievementState,
+  recordAchievementShopPurchase,
+  syncAchievementsFromSave,
+} from './game/achievements';
 import { soundEngine } from './game/audio';
 import { rollSpecialCards, rollUpgradeCards } from './game/cards';
 import { GameEngine } from './game/engine';
@@ -20,7 +31,13 @@ import {
   saveCoins,
   savePermanentUpgrades,
 } from './game/shop';
-import { CardDefinition, GameState, HudSnapshot, RunSummary } from './game/types';
+import {
+  CardDefinition,
+  FichaDefinition,
+  GameState,
+  HudSnapshot,
+  RunSummary,
+} from './game/types';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -30,19 +47,33 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const settingsOpenRef = useRef<boolean>(false);
+  const [achievementsOpen, setAchievementsOpen] = useState<boolean>(false);
+  const achievementsOpenRef = useRef<boolean>(false);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [cardChoices, setCardChoices] = useState<CardDefinition[]>([]);
   const [cardModalMode, setCardModalMode] = useState<'level_up' | 'shooting_star'>(
     'level_up'
   );
+  const [unlockedFichaModal, setUnlockedFichaModal] =
+    useState<FichaDefinition | null>(null);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
   const [fpsDisplay, setFpsDisplay] = useState<number>(60);
 
   const [coins, setCoins] = useState<number>(() => loadCoins());
   const [rerollCost, setRerollCost] = useState<number>(0);
+  const seenLevelUpCardsRef = useRef<Set<string>>(new Set());
   const [permanentUpgrades, setPermanentUpgrades] =
     useState<PermanentUpgradeLevels>(() => loadPermanentUpgrades());
   const permanentUpgradesRef = useRef<PermanentUpgradeLevels>(permanentUpgrades);
+
+  const [achievementState, setAchievementState] =
+    useState<AchievementProgressState>(() => {
+      syncAchievementsFromSave(loadCoins(), loadPermanentUpgrades());
+      return loadAchievementState();
+    });
+  const [achievementToastQueue, setAchievementToastQueue] = useState<
+    AchievementDef[]
+  >([]);
 
   const [settings, setSettings] = useState<GameSettings>(() => {
     const loaded = loadSettings();
@@ -58,6 +89,34 @@ export default function App() {
   useEffect(() => {
     settingsOpenRef.current = settingsOpen;
   }, [settingsOpen]);
+
+  useEffect(() => {
+    achievementsOpenRef.current = achievementsOpen;
+  }, [achievementsOpen]);
+
+  const enqueueUnlockedAchievements = useCallback(
+    (unlocked: AchievementDef[]) => {
+      setAchievementState(loadAchievementState());
+      if (unlocked.length === 0) return;
+      setAchievementToastQueue((prev) => {
+        const existingIds = new Set(prev.map((a) => a.id));
+        const fresh = unlocked.filter((a) => !existingIds.has(a.id));
+        return fresh.length > 0 ? [...prev, ...fresh] : prev;
+      });
+    },
+    []
+  );
+
+  const activeAchievementToast = achievementToastQueue[0] ?? null;
+
+  useEffect(() => {
+    if (!activeAchievementToast) return;
+    soundEngine.playAchievementUnlock();
+    const timer = window.setTimeout(() => {
+      setAchievementToastQueue((prev) => prev.slice(1));
+    }, 3400);
+    return () => window.clearTimeout(timer);
+  }, [activeAchievementToast]);
 
   const handleUpdateSettings = useCallback((next: GameSettings) => {
     setSettings(next);
@@ -75,33 +134,69 @@ export default function App() {
   }, []);
 
   const handleSelectCard = useCallback(
-    (card: CardDefinition) => {
+    (card: CardDefinition, powerMultiplier = 1) => {
       const engine = engineRef.current;
       if (!engine) return;
 
-      card.apply(engine.stats, engine.player);
-      engine.acquiredCards[card.id] = (engine.acquiredCards[card.id] || 0) + 1;
-      engine.syncDrones();
-
+      const unlockedFicha = engine.applyCardChoice(
+        card,
+        cardModalMode,
+        powerMultiplier
+      );
       setHud(engine.getHudSnapshot());
 
+      if (unlockedFicha) {
+        setUnlockedFichaModal(unlockedFicha);
+        updateGameState('FICHA_UNLOCK');
+        return;
+      }
+
       // Check if excess XP triggers another immediate level up
-      if (engine.xp >= engine.xpToNext) {
-        engine.xp -= engine.xpToNext;
-        engine.level += 1;
-        engine.xpToNext = Math.round(engine.xpToNext * 1.28 + 18);
-        soundEngine.playLevelUp();
+      if (engine.tryTriggerLevelUp()) {
+        const nextChoices = rollUpgradeCards(
+          engine.stats,
+          engine.nextUpgradeRareBonus,
+          engine.nextUpgradeEpicBonus
+        );
+        seenLevelUpCardsRef.current = new Set(nextChoices.map((c) => c.id));
         setCardModalMode('level_up');
         setRerollCost(engine.getNextRerollCost());
-        setCardChoices(rollUpgradeCards(engine.stats));
+        setCardChoices(nextChoices);
         setHud(engine.getHudSnapshot());
         return;
       }
 
       updateGameState('PLAYING');
     },
-    [updateGameState]
+    [cardModalMode, updateGameState]
   );
+
+  const handleContinueFromFichaUnlock = useCallback(() => {
+    const engine = engineRef.current;
+    setUnlockedFichaModal(null);
+    if (!engine) {
+      updateGameState('PLAYING');
+      return;
+    }
+
+    if (engine.tryTriggerLevelUp()) {
+      const nextChoices = rollUpgradeCards(
+        engine.stats,
+        engine.nextUpgradeRareBonus,
+        engine.nextUpgradeEpicBonus
+      );
+      seenLevelUpCardsRef.current = new Set(nextChoices.map((c) => c.id));
+      setCardModalMode('level_up');
+      setRerollCost(engine.getNextRerollCost());
+      setCardChoices(nextChoices);
+      setHud(engine.getHudSnapshot());
+      updateGameState('LEVEL_UP');
+      return;
+    }
+
+    setHud(engine.getHudSnapshot());
+    updateGameState('PLAYING');
+  }, [updateGameState]);
 
   const handleRerollCards = useCallback(() => {
     const engine = engineRef.current;
@@ -119,11 +214,29 @@ export default function App() {
     setRerollCost(engine.getNextRerollCost());
     soundEngine.playReroll();
 
-    const prevKey = cardChoices.map((c) => c.id).join(',');
-    let nextCards = rollUpgradeCards(engine.stats);
-    if (nextCards.map((c) => c.id).join(',') === prevKey) {
-      nextCards = rollUpgradeCards(engine.stats);
+    const prevHandIds = new Set(cardChoices.map((c) => c.id));
+    prevHandIds.forEach((id) => seenLevelUpCardsRef.current.add(id));
+
+    const nextCards = rollUpgradeCards(
+      engine.stats,
+      engine.nextUpgradeRareBonus,
+      engine.nextUpgradeEpicBonus,
+      seenLevelUpCardsRef.current,
+      prevHandIds
+    );
+
+    const repeatedFromSession = nextCards.some((c) =>
+      seenLevelUpCardsRef.current.has(c.id)
+    );
+    if (repeatedFromSession) {
+      seenLevelUpCardsRef.current = new Set([
+        ...prevHandIds,
+        ...nextCards.map((c) => c.id),
+      ]);
+    } else {
+      nextCards.forEach((c) => seenLevelUpCardsRef.current.add(c.id));
     }
+
     setCardChoices(nextCards);
   }, [cardChoices, coins]);
 
@@ -137,8 +250,9 @@ export default function App() {
       window.innerHeight,
       permanentUpgradesRef.current
     );
-    setRunSummary(null);
+    seenLevelUpCardsRef.current = new Set();
     setCardChoices([]);
+    setUnlockedFichaModal(null);
     setRerollCost(0);
     setHud(engine.getHudSnapshot());
     updateGameState('PLAYING');
@@ -172,8 +286,11 @@ export default function App() {
       saveCoins(nextCoins);
       savePermanentUpgrades(nextUpgrades);
       soundEngine.playPurchase();
+      enqueueUnlockedAchievements(
+        recordAchievementShopPurchase(nextUpgrades, nextCoins)
+      );
     },
-    [coins, permanentUpgrades]
+    [coins, enqueueUnlockedAchievements, permanentUpgrades]
   );
 
   // Global UI button click sound
@@ -205,9 +322,15 @@ export default function App() {
     engineRef.current = engine;
 
     engine.onLevelUp = () => {
+      const initialChoices = rollUpgradeCards(
+        engine.stats,
+        engine.nextUpgradeRareBonus,
+        engine.nextUpgradeEpicBonus
+      );
+      seenLevelUpCardsRef.current = new Set(initialChoices.map((c) => c.id));
       setCardModalMode('level_up');
       setRerollCost(engine.getNextRerollCost());
-      setCardChoices(rollUpgradeCards(engine.stats));
+      setCardChoices(initialChoices);
       setHud(engine.getHudSnapshot());
       updateGameState('LEVEL_UP');
     };
@@ -224,6 +347,10 @@ export default function App() {
       setCoins(summary.totalCoins);
       setHud(engine.getHudSnapshot());
       updateGameState('GAME_OVER');
+    };
+
+    engine.onAchievementsUnlocked = (unlocked) => {
+      enqueueUnlockedAchievements(unlocked);
     };
 
     const handleResize = () => {
@@ -307,7 +434,7 @@ export default function App() {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
     };
-  }, [updateGameState]);
+  }, [enqueueUnlockedAchievements, updateGameState]);
 
   // Keyboard & Mouse Controls
   useEffect(() => {
@@ -320,11 +447,20 @@ export default function App() {
         return;
       }
 
+      if (achievementsOpenRef.current) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setAchievementsOpen(false);
+        }
+        return;
+      }
+
       const state = gameStateRef.current;
 
       if (state === 'PLAYING') {
         if (e.code === 'Space') {
           e.preventDefault();
+          if (e.repeat) return;
           soundEngine.unlock();
           engineRef.current?.jump();
         } else if (e.code === 'Escape' || e.code === 'KeyP') {
@@ -344,8 +480,32 @@ export default function App() {
       }
     };
 
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        engineRef.current?.releaseJump();
+      }
+    };
+
+    const handleWindowMouseUp = (e: MouseEvent) => {
+      if (e.button === 0) {
+        engineRef.current?.releaseJump();
+      }
+    };
+
+    const handleWindowBlur = () => {
+      engineRef.current?.releaseJump();
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('mouseup', handleWindowMouseUp);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('mouseup', handleWindowMouseUp);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
   }, [cardChoices, handleSelectCard, updateGameState]);
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -380,6 +540,10 @@ export default function App() {
     }
   };
 
+  const handleTouchEnd = () => {
+    engineRef.current?.releaseJump();
+  };
+
   const showGameplayHud =
     gameState !== 'TITLE_MENU' &&
     gameState !== 'SHOP' &&
@@ -394,48 +558,82 @@ export default function App() {
         onMouseDown={handleCanvasMouseDown}
         onTouchMove={handleTouchMove}
         onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
         className={`block w-full h-full touch-none ${
           gameState === 'PLAYING' ? 'cursor-crosshair' : 'cursor-default'
         }`}
       />
 
-      {showGameplayHud && (
-        <GameHUD
-          hud={hud}
-          onPause={() =>
-            updateGameState(gameState === 'PAUSED' ? 'PLAYING' : 'PAUSED')
-          }
-        />
-      )}
+      <ScreenTransition
+        show={showGameplayHud}
+        variant="fade"
+        exitDurationMs={220}
+        zIndexClass="z-20"
+        passThroughPointer
+      >
+        {hud && (
+          <GameHUD
+            hud={hud}
+            onPause={() =>
+              updateGameState(gameState === 'PAUSED' ? 'PLAYING' : 'PAUSED')
+            }
+          />
+        )}
+      </ScreenTransition>
 
-      {gameState === 'TITLE_MENU' && (
+      <ScreenTransition
+        show={gameState === 'TITLE_MENU'}
+        variant="title"
+        exitDurationMs={220}
+        zIndexClass="z-20"
+        passThroughPointer
+      >
         <TitleScreen
           onPlay={startNewRun}
           onOpenShop={() => updateGameState('SHOP')}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenAchievements={() => {
+            syncAchievementsFromSave(coins, permanentUpgrades);
+            setAchievementState(loadAchievementState());
+            setAchievementsOpen(true);
+          }}
           onOpenCodex={() => updateGameState('CODEX')}
         />
-      )}
+      </ScreenTransition>
 
-      {gameState === 'SHOP' && (
+      <ScreenTransition
+        show={gameState === 'SHOP'}
+        variant="modal"
+        exitDurationMs={210}
+        zIndexClass="z-30"
+      >
         <ShopModal
           coins={coins}
           upgradeLevels={permanentUpgrades}
           onBuy={handleBuyUpgrade}
           onBack={() => updateGameState('TITLE_MENU')}
         />
-      )}
+      </ScreenTransition>
 
-      {gameState === 'CODEX' && (
+      <ScreenTransition
+        show={gameState === 'CODEX'}
+        variant="glitch"
+        exitDurationMs={240}
+        zIndexClass="z-40"
+      >
         <CodexModal onClose={() => updateGameState('TITLE_MENU')} />
-      )}
+      </ScreenTransition>
 
       {gameState === 'LEVEL_UP' && hud && (
         <UpgradeCardModal
           mode={cardModalMode}
           level={hud.level}
+          hp={hud.hp}
+          maxHp={hud.maxHp}
           cards={cardChoices}
           acquiredCards={hud.acquiredCards}
+          acquiredFichas={hud.acquiredFichas}
           coins={coins}
           rerollCost={rerollCost}
           onReroll={handleRerollCards}
@@ -443,42 +641,111 @@ export default function App() {
         />
       )}
 
-      {gameState === 'PAUSED' && hud && !settingsOpen && (
-        <PauseModal
-          wave={hud.wave}
-          level={hud.level}
-          stats={hud.stats}
-          acquiredCards={hud.acquiredCards}
-          onResume={() => updateGameState('PLAYING')}
-          onRestart={startNewRun}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onMainMenu={handleExitToMenuFromPause}
+      {gameState === 'FICHA_UNLOCK' && unlockedFichaModal && (
+        <FichaUnlockModal
+          ficha={unlockedFichaModal}
+          onContinue={handleContinueFromFichaUnlock}
         />
       )}
 
-      {gameState === 'GAME_OVER' && runSummary && (
-        <GameOverModal
-          summary={runSummary}
-          onPlayAgain={startNewRun}
-          onMainMenu={() => updateGameState('TITLE_MENU')}
-        />
-      )}
+      <ScreenTransition
+        show={gameState === 'PAUSED' && hud !== null && !settingsOpen}
+        variant="modal"
+        exitDurationMs={200}
+        zIndexClass="z-30"
+      >
+        {hud && (
+          <PauseModal
+            wave={hud.wave}
+            level={hud.level}
+            stats={hud.stats}
+            acquiredCards={hud.acquiredCards}
+            acquiredFichas={hud.acquiredFichas}
+            onResume={() => updateGameState('PLAYING')}
+            onRestart={startNewRun}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onMainMenu={handleExitToMenuFromPause}
+          />
+        )}
+      </ScreenTransition>
 
-      {settingsOpen && (
+      <ScreenTransition
+        show={gameState === 'GAME_OVER' && runSummary !== null}
+        variant="modal"
+        exitDurationMs={210}
+        zIndexClass="z-30"
+      >
+        {runSummary && (
+          <GameOverModal
+            summary={runSummary}
+            onPlayAgain={startNewRun}
+            onMainMenu={() => updateGameState('TITLE_MENU')}
+          />
+        )}
+      </ScreenTransition>
+
+      <ScreenTransition
+        show={achievementsOpen}
+        variant="modal"
+        exitDurationMs={200}
+        zIndexClass="z-40"
+      >
+        <AchievementsModal
+          achievementState={achievementState}
+          coins={coins}
+          upgradeLevels={permanentUpgrades}
+          onClose={() => setAchievementsOpen(false)}
+        />
+      </ScreenTransition>
+
+      <ScreenTransition
+        show={settingsOpen}
+        variant="modal"
+        exitDurationMs={200}
+        zIndexClass="z-50"
+      >
         <SettingsModal
           settings={settings}
           onChangeSettings={handleUpdateSettings}
           onImportSuccess={({ coins: nextCoins, upgrades, settings: nextSettings }) => {
             setCoins(nextCoins);
             setPermanentUpgrades(upgrades);
+            setAchievementState(loadAchievementState());
             handleUpdateSettings(nextSettings);
           }}
           onWipeSave={() => {
             setCoins(0);
             setPermanentUpgrades({});
+            setAchievementState(loadAchievementState());
           }}
           onClose={() => setSettingsOpen(false)}
         />
+      </ScreenTransition>
+
+      {activeAchievementToast && (
+        <div
+          key={activeAchievementToast.id}
+          className="pointer-events-none fixed bottom-5 left-5 sm:bottom-6 sm:left-6 z-50 max-w-xs sm:max-w-sm animate-achievement-toast"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-center gap-3 rounded-xl bg-slate-950/95 border border-amber-400/60 px-4 py-3 shadow-[0_10px_30px_rgba(245,158,11,0.22)] backdrop-blur-md">
+            <div className="w-10 h-10 rounded-lg bg-amber-500/15 border border-amber-400/50 text-amber-300 flex items-center justify-center shrink-0">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-mono-tabular text-[11px] font-bold text-amber-300 uppercase tracking-wider">
+                Conquista Desbloqueada
+              </div>
+              <div className="font-display text-sm font-bold text-slate-50 truncate">
+                {activeAchievementToast.name}
+              </div>
+              <div className="text-xs text-slate-400 truncate">
+                {activeAchievementToast.description}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {settings.showFps && (

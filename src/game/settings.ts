@@ -1,4 +1,12 @@
 import {
+  AchievementProgressState,
+  clearAchievementState,
+  loadAchievementState,
+  sanitizeAchievementState,
+  saveAchievementState,
+  syncAchievementsFromSave,
+} from './achievements';
+import {
   loadCoins,
   loadPermanentUpgrades,
   PERMANENT_UPGRADES,
@@ -102,6 +110,7 @@ interface SaveCoreData {
   bestScore: number;
   bestWave: number;
   settings: GameSettings;
+  achievements?: AchievementProgressState;
 }
 
 export interface ExportedSavePayload extends SaveCoreData {
@@ -113,7 +122,7 @@ function computeSaveChecksum(core: SaveCoreData): string {
   for (const key of Object.keys(core.upgrades).sort()) {
     sortedUpgrades[key] = core.upgrades[key];
   }
-  const canonical = JSON.stringify({
+  const canonicalObj: Record<string, unknown> = {
     appId: core.appId,
     version: core.version,
     exportedAt: core.exportedAt,
@@ -133,7 +142,11 @@ function computeSaveChecksum(core: SaveCoreData): string {
       maxFps: core.settings.maxFps,
       showFps: core.settings.showFps,
     },
-  });
+  };
+  if (core.achievements !== undefined) {
+    canonicalObj.achievements = core.achievements;
+  }
+  const canonical = JSON.stringify(canonicalObj);
 
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
@@ -160,6 +173,7 @@ export function exportSaveString(): string {
     bestScore: Number(localStorage.getItem('antonio_best_score') || '0') || 0,
     bestWave: Number(localStorage.getItem('antonio_best_wave') || '0') || 0,
     settings: loadSettings(),
+    achievements: loadAchievementState(),
   };
 
   const payload: ExportedSavePayload = {
@@ -382,6 +396,19 @@ export function importSaveString(rawInput: string): {
   };
   verifiedSteps.push('4/5 Configurações de áudio e tela verificadas');
 
+  const hasAchievements = parsed.achievements !== undefined;
+  let cleanAchievements: AchievementProgressState | undefined;
+  if (hasAchievements) {
+    if (!isPlainObject(parsed.achievements)) {
+      return {
+        ok: false,
+        verifiedSteps,
+        error: 'Etapa 4/5 falhou: bloco de conquistas inválido.',
+      };
+    }
+    cleanAchievements = sanitizeAchievementState(parsed.achievements);
+  }
+
   // Etapa 5: Verificação criptográfica de integridade (checksum)
   if (typeof parsed.checksum !== 'string') {
     return {
@@ -399,6 +426,7 @@ export function importSaveString(rawInput: string): {
     bestScore: parsed.bestScore,
     bestWave: parsed.bestWave,
     settings: nextSettings,
+    ...(hasAchievements ? { achievements: parsed.achievements as AchievementProgressState } : {}),
   });
   if (parsed.checksum !== expectedChecksum) {
     return {
@@ -416,6 +444,12 @@ export function importSaveString(rawInput: string): {
   localStorage.setItem('antonio_best_score', String(parsed.bestScore));
   localStorage.setItem('antonio_best_wave', String(parsed.bestWave));
   saveSettings(nextSettings);
+  if (cleanAchievements) {
+    saveAchievementState(cleanAchievements);
+  } else {
+    clearAchievementState();
+  }
+  syncAchievementsFromSave(parsed.coins, cleanUpgrades);
 
   return {
     ok: true,
@@ -434,6 +468,7 @@ export function wipeAllSaveData(): {
   localStorage.removeItem('antonio_perm_upgrades');
   localStorage.removeItem('antonio_best_score');
   localStorage.removeItem('antonio_best_wave');
+  clearAchievementState();
   return {
     coins: 0,
     upgrades: {},
