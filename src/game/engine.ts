@@ -19,6 +19,7 @@ import {
   saveCoins,
 } from './shop';
 import {
+  ActiveWaveEventSnapshot,
   Boss,
   BossType,
   CardDefinition,
@@ -28,6 +29,7 @@ import {
   EnemyType,
   FichaDefinition,
   FloatingText,
+  GravityEventVariant,
   HudSnapshot,
   LightningArc,
   Particle,
@@ -36,6 +38,9 @@ import {
   Projectile,
   RunSummary,
   ShootingStar,
+  ShootingStarVariant,
+  WaveEventType,
+  WaveTimelineNode,
   XpOrb,
 } from './types';
 
@@ -102,17 +107,33 @@ export class GameEngine {
   private readonly screenFlashDuration = 2.2;
   private bossKilledByCrit = false;
   private coinsAwardedForRun = false;
-  private playerShotCount = 0;
   private bgProgress = 0;
   private bonusAirJumpAvailable = false;
   private critKillStreak = 0;
   private queuedCritShootingStar = false;
   private controlsInverted = false;
   public rerollsUsed = 0;
+  private wavesWithoutReroll = 0;
+
+  // Random Wave Events (~1 every 12-17 waves, never on boss waves)
+  private activeWaveEventType: WaveEventType | null = null;
+  private activeGravityVariant: GravityEventVariant = 'low';
+  private waveEventPhase = 0;
+  private nextEventWave = 12 + Math.floor(Math.random() * 6);
+  private lastWaveEventType: WaveEventType | null = null;
+  private gravityMultiplier = 1;
+  private gravityTint = 0;
+  private meteorRainSpawnTimer = 0;
+  private pendingShootingStarVariant: ShootingStarVariant | null = null;
+  private plannedUpToWave = 0;
+  private wavePlans = new Map<
+    number,
+    Omit<WaveTimelineNode, 'offset' | 'exists' | 'isCurrent'>
+  >();
 
   // Callbacks to React UI
   public onLevelUp?: () => void;
-  public onShootingStarReward?: () => void;
+  public onShootingStarReward?: (variant: ShootingStarVariant) => void;
   public onGameOver?: (summary: RunSummary) => void;
   public onAchievementsUnlocked?: (achievements: AchievementDef[]) => void;
 
@@ -157,6 +178,8 @@ export class GameEngine {
       playerScale: 1.0,
       critKillXpBonus: 0,
       coinMultiplier: 1.0,
+      chainLightningChance: 0,
+      chainLightningRays: 0,
     };
   }
 
@@ -230,15 +253,26 @@ export class GameEngine {
     this.screenFlashTimer = 0;
     this.bossKilledByCrit = false;
     this.coinsAwardedForRun = false;
-    this.playerShotCount = 0;
     this.bgProgress = 0;
     this.bonusAirJumpAvailable = false;
     this.critKillStreak = 0;
     this.queuedCritShootingStar = false;
     this.controlsInverted = false;
     this.rerollsUsed = 0;
+    this.wavesWithoutReroll = 0;
+    this.activeWaveEventType = null;
+    this.activeGravityVariant = 'low';
+    this.waveEventPhase = 0;
+    this.nextEventWave = 12 + Math.floor(Math.random() * 6);
+    this.lastWaveEventType = null;
+    this.gravityMultiplier = 1;
+    this.gravityTint = 0;
+    this.meteorRainSpawnTimer = 0;
     this.wavesSinceShootingStar = 0;
     this.pendingShootingStarDelay = null;
+    this.pendingShootingStarVariant = null;
+    this.plannedUpToWave = 0;
+    this.wavePlans.clear();
     this.bossBag = [];
     this.lastBossType = null;
     this.startWave(1);
@@ -308,6 +342,11 @@ export class GameEngine {
     this.emitAchievements(newlyUnlocked);
 
     return unlockedFicha;
+  }
+
+  public recordRerollUsed(): void {
+    this.rerollsUsed += 1;
+    this.wavesWithoutReroll = 0;
   }
 
   public getNextRerollCost(): number {
@@ -396,11 +435,178 @@ export class GameEngine {
     }
   }
 
+  private pickNextEventWave(fromWave: number): number {
+    let target = fromWave + 12 + Math.floor(Math.random() * 6);
+    if (target % 10 === 0) target += 1;
+    return target;
+  }
+
+  private ensureWavePlansUpTo(targetWave: number): void {
+    while (this.plannedUpToWave < targetWave) {
+      const w = this.plannedUpToWave + 1;
+      this.plannedUpToWave = w;
+
+      if (w % 10 === 0) {
+        if (w >= this.nextEventWave) {
+          this.nextEventWave = w + 1;
+        }
+        this.wavePlans.set(w, {
+          wave: w,
+          isBoss: true,
+          eventType: null,
+          shootingStarVariant: null,
+        });
+        continue;
+      }
+
+      let eventType: WaveEventType | null = null;
+      let gravityVariant: GravityEventVariant | undefined;
+      if (w >= this.nextEventWave) {
+        const pool: WaveEventType[] = [
+          'gravity_shift',
+          'solar_storm',
+          'meteor_rain',
+          'sandstorm',
+        ];
+        const candidates = this.lastWaveEventType
+          ? pool.filter((t) => t !== this.lastWaveEventType)
+          : pool;
+        eventType = candidates[Math.floor(Math.random() * candidates.length)];
+        this.lastWaveEventType = eventType;
+        if (eventType === 'gravity_shift') {
+          const variants: GravityEventVariant[] = ['low', 'high', 'oscillating'];
+          gravityVariant =
+            variants[Math.floor(Math.random() * variants.length)];
+        }
+        this.nextEventWave = this.pickNextEventWave(w);
+      }
+
+      this.wavesSinceShootingStar += 1;
+      const isNewMeteorWave = this.getNewMeteorNameForWave(w) !== null;
+      const roll = Math.random();
+      const shouldScheduleStar =
+        !isNewMeteorWave &&
+        (this.wavesSinceShootingStar >= 4 ||
+          (this.wavesSinceShootingStar === 3 && roll < 0.72) ||
+          (this.wavesSinceShootingStar === 2 && roll < 0.28));
+
+      let shootingStarVariant: ShootingStarVariant | null = null;
+      if (shouldScheduleStar) {
+        this.wavesSinceShootingStar = 0;
+        const variants: ShootingStarVariant[] = ['red', 'blue', 'green', 'yellow'];
+        shootingStarVariant =
+          variants[Math.floor(Math.random() * variants.length)];
+      }
+
+      this.wavePlans.set(w, {
+        wave: w,
+        isBoss: false,
+        eventType,
+        gravityVariant,
+        shootingStarVariant,
+      });
+    }
+  }
+
+  private activateWaveEvent(
+    chosen: WaveEventType,
+    gravityVariant?: GravityEventVariant
+  ): void {
+    this.activeWaveEventType = chosen;
+    this.waveEventPhase = 0;
+
+    if (chosen === 'gravity_shift') {
+      this.activeGravityVariant = gravityVariant ?? 'low';
+    } else if (chosen === 'meteor_rain') {
+      this.meteorRainSpawnTimer = 0.95;
+    } else if (chosen === 'sandstorm') {
+      this.controlsInverted = true;
+    }
+    soundEngine.playWaveEvent(chosen);
+  }
+
+  private spawnMeteorRainBurst(): void {
+    const count = 3 + (Math.random() < 0.45 ? 1 : 0);
+    const dropXs: number[] = [];
+    const clampedPlayerX = Math.max(42, Math.min(this.width - 42, this.player.x));
+    dropXs.push(clampedPlayerX);
+
+    let safety = 0;
+    while (dropXs.length < count && safety < 40) {
+      safety++;
+      const candidateX = 42 + Math.random() * Math.max(40, this.width - 84);
+      if (dropXs.every((ex) => Math.abs(ex - candidateX) >= 88)) {
+        dropXs.push(candidateX);
+      }
+    }
+    while (dropXs.length < count) {
+      dropXs.push(42 + Math.random() * Math.max(40, this.width - 84));
+    }
+
+    const expressions: Array<'happy' | 'sad' | 'angry' | 'scared'> = [
+      'happy',
+      'sad',
+      'angry',
+      'scared',
+    ];
+    for (let i = expressions.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [expressions[i], expressions[j]] = [expressions[j], expressions[i]];
+    }
+
+    for (let k = 0; k < dropXs.length; k++) {
+      const tDur = 0.9 + k * 0.17;
+      this.projectiles.push({
+        id: this.nextEntityId++,
+        kind: 'event_meteor_rain',
+        fromPlayer: false,
+        x: dropXs[k],
+        y: -52,
+        vx: 0,
+        vy: 0,
+        radius: 20,
+        damage: 12,
+        pierceLeft: 0,
+        life: tDur + 2.4,
+        maxLife: tDur + 2.4,
+        angle: Math.random() * Math.PI * 2,
+        spinSpeed: (k % 2 === 0 ? 1 : -1) * 3.2,
+        meteorExpression: expressions[k % expressions.length],
+        telegraphTimer: tDur,
+        telegraphDuration: tDur,
+        trail: [],
+      });
+    }
+  }
+
   public startWave(waveNum: number): void {
     this.wave = waveNum;
     if (waveNum > 1) {
       this.emitAchievements(recordAchievementWave(waveNum));
+      if (this.rerollsUsed > 1) {
+        this.wavesWithoutReroll += 1;
+        if (this.wavesWithoutReroll >= 2) {
+          this.rerollsUsed = Math.max(1, this.rerollsUsed - 1);
+          this.wavesWithoutReroll = 0;
+        }
+      } else {
+        this.wavesWithoutReroll = 0;
+      }
     }
+
+    // Ensure current wave and the next 2 waves are planned for the timeline HUD
+    this.ensureWavePlansUpTo(waveNum + 2);
+    const plan = this.wavePlans.get(waveNum);
+
+    // Clear previous wave's random event cleanly
+    this.activeWaveEventType = null;
+    this.controlsInverted = false;
+    this.waveEventPhase = 0;
+    this.meteorRainSpawnTimer = 0;
+    this.projectiles = this.projectiles.filter(
+      (p) => p.kind !== 'event_meteor_rain'
+    );
+
     if (waveNum % 10 === 0) {
       const bossIndex = Math.floor(waveNum / 10) - 1;
       if (this.bossBag.length === 0) {
@@ -412,6 +618,7 @@ export class GameEngine {
           'ensisheim',
           'willamette',
           'barringer',
+          'allende',
         ];
         for (let i = freshBag.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
@@ -433,30 +640,87 @@ export class GameEngine {
       this.waveBannerTimer = 0;
       this.waveBannerDuration = 0;
       this.pendingShootingStarDelay = null;
+      this.pendingShootingStarVariant = null;
     } else {
+      if (plan?.eventType) {
+        this.activateWaveEvent(plan.eventType, plan.gravityVariant);
+      }
+
       this.waveRemainingToSpawn =
         waveNum <= 9
           ? 5 + Math.floor(waveNum * 1.45)
           : 18 + Math.min(18, Math.floor((waveNum - 9) * 0.65));
       this.spawnTimer = 0.42;
-      this.waveBannerTimer = 2.4;
-      this.waveBannerDuration = 2.4;
-      this.waveBannerTitle = `Onda ${waveNum}`;
-      this.waveBannerSub = this.getWaveSubtitle(waveNum);
 
-      // Schedule a surprise Shooting Star roughly once every 3 waves
-      this.wavesSinceShootingStar += 1;
-      const roll = Math.random();
-      const shouldSchedule =
-        this.wavesSinceShootingStar >= 4 ||
-        (this.wavesSinceShootingStar === 3 && roll < 0.72) ||
-        (this.wavesSinceShootingStar === 2 && roll < 0.28);
-      if (shouldSchedule) {
-        this.wavesSinceShootingStar = 0;
+      if (this.activeWaveEventType === 'gravity_shift') {
+        this.waveBannerTimer = 3.1;
+        this.waveBannerDuration = 3.1;
+        this.waveBannerTitle = `Onda ${waveNum} · Gravidade Alterada`;
+        this.waveBannerSub =
+          this.activeGravityVariant === 'low'
+            ? 'Gravidade reduzida — pulos mais leves e flutuantes'
+            : this.activeGravityVariant === 'high'
+              ? 'Gravidade aumentada — pulos bem mais pesados'
+              : 'Gravidade instável — oscila entre leve e pesada na onda';
+      } else if (this.activeWaveEventType === 'solar_storm') {
+        this.waveBannerTimer = 3.1;
+        this.waveBannerDuration = 3.1;
+        this.waveBannerTitle = `Onda ${waveNum} · Tempestade Solar`;
+        this.waveBannerSub =
+          'Todos os meteoros derrotados dão o dobro de XP nesta onda';
+      } else if (this.activeWaveEventType === 'meteor_rain') {
+        this.waveBannerTimer = 3.1;
+        this.waveBannerDuration = 3.1;
+        this.waveBannerTitle = `Onda ${waveNum} · Chuva de Meteoros`;
+        this.waveBannerSub =
+          'Desvie dos meteoros caindo do céu durante toda a onda';
+      } else if (this.activeWaveEventType === 'sandstorm') {
+        this.waveBannerTimer = 3.1;
+        this.waveBannerDuration = 3.1;
+        this.waveBannerTitle = `Onda ${waveNum} · Tempestade de Areia`;
+        this.waveBannerSub =
+          'Ventos desérticos invertem os controles de Antonio durante toda a onda';
+      } else {
+        this.waveBannerTimer = 2.4;
+        this.waveBannerDuration = 2.4;
+        this.waveBannerTitle = `Onda ${waveNum}`;
+        this.waveBannerSub = this.getWaveSubtitle(waveNum);
+      }
+
+      if (plan?.shootingStarVariant) {
         this.pendingShootingStarDelay = 2.0 + Math.random() * 4.5;
+        this.pendingShootingStarVariant = plan.shootingStarVariant;
       } else {
         this.pendingShootingStarDelay = null;
+        this.pendingShootingStarVariant = null;
       }
+    }
+  }
+
+  private getNewMeteorNameForWave(waveNum: number): string | null {
+    switch (waveNum) {
+      case 6:
+        return 'Carbonáceo';
+      case 11:
+        return 'Siderito';
+      case 16:
+        return 'Acondrito';
+      case 21:
+        return 'Palasito';
+      case 26:
+        return 'Cometa';
+      case 31:
+        return 'Mesossiderito';
+      case 36:
+        return 'Enstatito';
+      case 41:
+        return 'Eucrito';
+      case 51:
+        return 'Diogenito';
+      case 61:
+        return 'Bólido';
+      default:
+        return null;
     }
   }
 
@@ -468,6 +732,9 @@ export class GameEngine {
     if (waveNum === 26) return 'Alerta: Cometas congelantes detectados na atmosfera';
     if (waveNum === 31) return 'Alerta: Mesossideritos divisíveis entrando em órbita';
     if (waveNum === 36) return 'Alerta: Enstatitos camuflados detectados no radar';
+    if (waveNum === 41) return 'Alerta: Eucritos flamejantes entrando na atmosfera';
+    if (waveNum === 51) return 'Alerta: Diogenitos refletores detectados no radar';
+    if (waveNum === 61) return 'Alerta: Bólidos superbrilhantes em alta velocidade';
     if (waveNum % 10 === 9) return 'Prepare-se: um Chefe se aproxima na próxima onda';
     return 'Destrua os meteoros antes que atinjam a base';
   }
@@ -503,10 +770,10 @@ export class GameEngine {
         radius: 60,
       },
       chelyabinsk: {
-        name: 'Chelyabinsk, A Flashbang Natural',
+        name: 'Chelyabinsk, O Flashbang Natural',
         subtitle: 'Núcleo Solar · Raios Guiados & Clarão Cegante',
         shortName: 'Chelyabinsk',
-        epithet: 'A Flashbang Natural',
+        epithet: 'O Flashbang Natural',
         radius: 56,
       },
       ensisheim: {
@@ -530,8 +797,40 @@ export class GameEngine {
         epithet: 'O Titã Desértico',
         radius: 58,
       },
+      allende: {
+        name: 'Allende, O Enxame Fragmentado',
+        subtitle: 'Aglomerado Sombrio · Bumerangues & Queda em Pedaços',
+        shortName: 'Allende',
+        epithet: 'O Enxame Fragmentado',
+        radius: 62,
+      },
     };
     const meta = bossMeta[type];
+
+    const allendePieceLayout = [
+      { ox: -25, oy: -22, radius: 26, seed: 0 },
+      { ox: 26, oy: -20, radius: 25, seed: 1 },
+      { ox: 0, oy: 0, radius: 30, seed: 2 },
+      { ox: -26, oy: 22, radius: 25, seed: 3 },
+      { ox: 25, oy: 24, radius: 26, seed: 4 },
+    ];
+    const allendePieces =
+      type === 'allende'
+        ? allendePieceLayout.map((cfg, idx) => ({
+            id: idx,
+            ox: cfg.ox,
+            oy: cfg.oy,
+            x: anchorX + cfg.ox,
+            y: -115 + cfg.oy,
+            vx: 0,
+            vy: 0,
+            radius: cfg.radius,
+            rotation: 0,
+            seed: cfg.seed,
+            state: 'united' as const,
+            timer: 0,
+          }))
+        : undefined;
 
     this.boss = {
       id: this.nextEntityId++,
@@ -591,6 +890,12 @@ export class GameEngine {
       barringerDiveVx: 0,
       barringerDiveVy: 0,
       barringerNextAttack: 'cactus',
+      allendeState: 'patrol',
+      allendeTimer: 1.4,
+      allendeSubTimer: 0,
+      allendeDropIndex: 0,
+      allendeNextAttack: 'boomerang',
+      allendePieces,
     };
   }
 
@@ -607,6 +912,7 @@ export class GameEngine {
     if (waveNum >= 36) pool.push({ type: 'enstatito', weight: 15 });
     if (waveNum >= 41) pool.push({ type: 'eucrito', weight: 15 });
     if (waveNum >= 51) pool.push({ type: 'diogenito', weight: 13 });
+    if (waveNum >= 61) pool.push({ type: 'bolido', weight: 14 });
 
     const total = pool.reduce((sum, item) => sum + item.weight, 0);
     let roll = Math.random() * total;
@@ -712,7 +1018,22 @@ export class GameEngine {
       contactDamage = 50;
       xpValue = 55;
       scoreValue = 550;
+    } else if (type === 'bolido') {
+      radius = 23;
+      hp = 14;
+      vy = 232 + Math.min(72, this.wave * 0.85);
+      baseDamage = 25;
+      contactDamage = 25;
+      xpValue = 42;
+      scoreValue = 420;
     }
+
+    const minExplodeY = this.height * 0.25;
+    const maxExplodeY = Math.min(this.groundY - 75, this.height * 0.75);
+    const explodeY =
+      type === 'bolido'
+        ? minExplodeY + Math.random() * Math.max(40, maxExplodeY - minExplodeY)
+        : undefined;
 
     this.enemies.push({
       id: this.nextEntityId++,
@@ -735,7 +1056,9 @@ export class GameEngine {
           ? 0
           : type === 'diogenito'
             ? (Math.random() - 0.5) * 0.55
-            : (Math.random() - 0.5) * 1.6,
+            : type === 'bolido'
+              ? (Math.random() - 0.5) * 3.8
+              : (Math.random() - 0.5) * 1.6,
       hitFlash: 0,
       burnTimer: 0,
       burnTickAccum: 0,
@@ -748,6 +1071,7 @@ export class GameEngine {
       cloakTimer: type === 'enstatito' ? 1.0 : undefined,
       cloakRevealTimer: type === 'enstatito' ? 0 : undefined,
       cloakAlpha: type === 'enstatito' ? 1 : undefined,
+      explodeY,
     });
   }
 
@@ -777,6 +1101,59 @@ export class GameEngine {
     if (this.baseFlashTimer > 0) this.baseFlashTimer -= clampedDt;
     if (this.screenFlashTimer > 0) {
       this.screenFlashTimer = Math.max(0, this.screenFlashTimer - clampedDt);
+    }
+
+    // Random Wave Events live updates
+    let targetGravityMult = 1;
+    let targetGravityTint = 0;
+    if (this.activeWaveEventType === 'gravity_shift') {
+      this.waveEventPhase += clampedDt;
+      if (this.activeGravityVariant === 'low') {
+        targetGravityMult = 0.52;
+        targetGravityTint = -1;
+      } else if (this.activeGravityVariant === 'high') {
+        targetGravityMult = 1.78;
+        targetGravityTint = 1;
+      } else {
+        const osc = Math.sin(this.waveEventPhase * 1.15);
+        targetGravityTint = osc;
+        targetGravityMult =
+          osc < 0 ? 1 + osc * 0.48 : 1 + osc * 0.78;
+      }
+    }
+    this.gravityMultiplier +=
+      (targetGravityMult - this.gravityMultiplier) * Math.min(1, clampedDt * 4.5);
+    this.gravityTint +=
+      (targetGravityTint - this.gravityTint) * Math.min(1, clampedDt * 3.2);
+    if (Math.abs(this.gravityTint) < 0.002 && targetGravityTint === 0) {
+      this.gravityTint = 0;
+    }
+
+    if (
+      this.activeWaveEventType === 'meteor_rain' &&
+      (this.waveRemainingToSpawn > 0 || this.enemies.length > 0)
+    ) {
+      this.meteorRainSpawnTimer -= clampedDt;
+      if (this.meteorRainSpawnTimer <= 0) {
+        this.meteorRainSpawnTimer = 1.55 + Math.random() * 0.45;
+        this.spawnMeteorRainBurst();
+      }
+    } else if (
+      this.activeWaveEventType === 'sandstorm' &&
+      Math.random() < Math.min(1, clampedDt * 18)
+    ) {
+      const sandLife = 0.55 + Math.random() * 0.35;
+      this.particles.push({
+        x: this.width + 20,
+        y: 36 + Math.random() * (this.groundY - 46),
+        vx: -(320 + Math.random() * 210),
+        vy: 18 + (Math.random() - 0.5) * 36,
+        size: 2 + Math.random() * 2.5,
+        color: Math.random() < 0.5 ? '#fde047' : '#d97706',
+        alpha: 0.65,
+        life: sandLife,
+        maxLife: sandLife,
+      });
     }
 
     this.updatePlayer(clampedDt);
@@ -872,10 +1249,11 @@ export class GameEngine {
 
     // Vertical physics (gravity & landing, Mario-style variable jump when Controle de Impulso Ficha is active)
     if (!p.onGround) {
+      const baseGrav = 1480 * this.gravityMultiplier;
       const gravity =
         this.hasFicha('molas_gravitacionais') && !this.jumpHeld && p.vy < 0
-          ? 1480 * 2.25
-          : 1480;
+          ? baseGrav * 2.25
+          : baseGrav;
       p.vy += gravity * dt;
       p.y += p.vy * dt;
       if (p.y >= this.groundY) {
@@ -902,9 +1280,9 @@ export class GameEngine {
   }
 
   private firePlayerLaser(): void {
-    this.playerShotCount += 1;
     const isOvercharged =
-      this.hasFicha('nucleo_sobrecarregado') && this.playerShotCount % 5 === 0;
+      this.stats.chainLightningChance > 0 &&
+      Math.random() < this.stats.chainLightningChance;
     const isCrit = Math.random() < this.stats.critChance;
     const dmg = isCrit
       ? this.stats.damage * (1 + this.stats.critBonusDamage)
@@ -1043,16 +1421,20 @@ export class GameEngine {
     }
   }
 
-  private spawnShootingStar(): void {
+  private spawnShootingStar(forcedVariant?: ShootingStarVariant): void {
     const fromLeft = Math.random() < 0.5;
     const startX = fromLeft ? -24 : this.width + 24;
     const startY = 48 + Math.random() * 80;
     const dir = fromLeft ? 1 : -1;
     const speedX = 215 + Math.random() * 55;
     const speedY = 105 + Math.random() * 35;
+    const variants: ShootingStarVariant[] = ['red', 'blue', 'green', 'yellow'];
+    const variant =
+      forcedVariant ?? variants[Math.floor(Math.random() * variants.length)];
 
     this.shootingStar = {
       id: this.nextEntityId++,
+      variant,
       x: startX,
       y: startY,
       vx: dir * speedX,
@@ -1074,7 +1456,9 @@ export class GameEngine {
       this.pendingShootingStarDelay -= dt;
       if (this.pendingShootingStarDelay <= 0) {
         this.pendingShootingStarDelay = null;
-        this.spawnShootingStar();
+        const forcedVariant = this.pendingShootingStarVariant ?? undefined;
+        this.pendingShootingStarVariant = null;
+        this.spawnShootingStar(forcedVariant);
       }
     }
 
@@ -1092,13 +1476,20 @@ export class GameEngine {
     }
 
     if (Math.random() < 0.55) {
+      const palette: Record<ShootingStarVariant, [string, string]> = {
+        red: ['#f87171', '#fecaca'],
+        blue: ['#38bdf8', '#bae6fd'],
+        green: ['#4ade80', '#bbf7d0'],
+        yellow: ['#fde047', '#fef08a'],
+      };
+      const [c1, c2] = palette[star.variant];
       this.particles.push({
         x: star.x + (Math.random() - 0.5) * 10,
         y: star.y + (Math.random() - 0.5) * 10,
         vx: -star.vx * 0.12 + (Math.random() - 0.5) * 24,
         vy: -star.vy * 0.12 + (Math.random() - 0.5) * 24,
         size: 1.8 + Math.random() * 2.2,
-        color: Math.random() < 0.5 ? '#fde047' : '#fef08a',
+        color: Math.random() < 0.5 ? c1 : c2,
         alpha: 0.95,
         life: 0.32,
         maxLife: 0.32,
@@ -1119,14 +1510,50 @@ export class GameEngine {
     const star = this.shootingStar;
     if (!star) return;
     this.shootingStar = null;
-    this.spawnBurst(star.x, star.y, '#facc15', 24);
-    this.spawnBurst(star.x, star.y, '#fef08a', 14);
-    this.spawnExplosionRing(star.x, star.y, 110, '#fde047');
-    this.spawnFloatingText(star.x, star.y - 16, 'Estrela Cadente!', '#fde047', 17, true);
+
+    const fxByVariant: Record<
+      ShootingStarVariant,
+      { primary: string; secondary: string; ring: string; label: string; text: string }
+    > = {
+      red: {
+        primary: '#ef4444',
+        secondary: '#fecaca',
+        ring: '#f87171',
+        label: 'Estrela Vermelha!',
+        text: '#fca5a5',
+      },
+      blue: {
+        primary: '#38bdf8',
+        secondary: '#bae6fd',
+        ring: '#60a5fa',
+        label: 'Estrela Azul!',
+        text: '#7dd3fc',
+      },
+      green: {
+        primary: '#22c55e',
+        secondary: '#bbf7d0',
+        ring: '#4ade80',
+        label: 'Estrela Verde!',
+        text: '#86efac',
+      },
+      yellow: {
+        primary: '#facc15',
+        secondary: '#fef08a',
+        ring: '#fde047',
+        label: 'Estrela Cadente!',
+        text: '#fde047',
+      },
+    };
+    const fx = fxByVariant[star.variant];
+
+    this.spawnBurst(star.x, star.y, fx.primary, 24);
+    this.spawnBurst(star.x, star.y, fx.secondary, 14);
+    this.spawnExplosionRing(star.x, star.y, 110, fx.ring);
+    this.spawnFloatingText(star.x, star.y - 16, fx.label, fx.text, 17, true);
     soundEngine.playShootingStarHit();
     this.emitAchievements(recordAchievementShootingStar());
     if (this.onShootingStarReward) {
-      this.onShootingStarReward();
+      this.onShootingStarReward(star.variant);
     }
   }
 
@@ -1134,11 +1561,16 @@ export class GameEngine {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.hitFlash > 0) e.hitFlash -= dt;
-      e.wobblePhase += dt * 3;
-      if (e.type === 'mesossiderito' && !e.isSplitChild) {
-        e.rotation = Math.sin(e.wobblePhase * 0.85) * 0.14;
+      const isParalyzed = (e.paralyzeTimer ?? 0) > 0;
+      if (isParalyzed) {
+        e.paralyzeTimer = Math.max(0, (e.paralyzeTimer ?? 0) - dt);
       } else {
-        e.rotation += e.spinSpeed * dt;
+        e.wobblePhase += dt * 3;
+        if (e.type === 'mesossiderito' && !e.isSplitChild) {
+          e.rotation = Math.sin(e.wobblePhase * 0.85) * 0.14;
+        } else {
+          e.rotation += e.spinSpeed * dt;
+        }
       }
 
       if (e.type === 'enstatito') {
@@ -1191,76 +1623,92 @@ export class GameEngine {
         }
       }
 
-      // Movement AI per enemy type
-      const dxToPlayer = this.player.x - e.x;
-      if (e.type === 'pallasito' || e.type === 'cometa' || e.type === 'eucrito') {
-        // Keeps lateral distance while descending steadily and firing projectiles
-        const desiredOffset = e.x < this.player.x ? -160 : 160;
-        const targetX = Math.max(
-          40,
-          Math.min(this.width - 40, this.player.x + desiredOffset)
-        );
-        const steer = Math.sign(targetX - e.x) * 65 + Math.sin(e.wobblePhase) * 35;
-        e.vx += (steer - e.vx) * Math.min(1, dt * 2.5);
-
-        e.shootTimer -= dt;
-        if (e.shootTimer <= 0 && e.y > 40 && e.y < this.groundY - 110) {
-          const isComet = e.type === 'cometa';
-          const isEucrito = e.type === 'eucrito';
-          e.shootTimer = isComet ? 2.4 : isEucrito ? 2.3 : 2.25;
-          const angle = Math.atan2(
-            this.player.y - 24 - e.y,
-            this.player.x - e.x
+      // Movement AI & shooting freeze while paralyzed by Arco Paralisante
+      if (!isParalyzed) {
+        const dxToPlayer = this.player.x - e.x;
+        if (e.type === 'pallasito' || e.type === 'cometa' || e.type === 'eucrito') {
+          // Keeps lateral distance while descending steadily and firing projectiles
+          const desiredOffset = e.x < this.player.x ? -160 : 160;
+          const targetX = Math.max(
+            40,
+            Math.min(this.width - 40, this.player.x + desiredOffset)
           );
-          const spd = isComet ? 270 : isEucrito ? 295 : 285;
-          this.projectiles.push({
-            id: this.nextEntityId++,
-            kind: isEucrito
-              ? 'magma_ball'
-              : isComet
-                ? 'comet_ice'
-                : 'olivine_crystal',
-            fromPlayer: false,
-            x: e.x,
-            y: e.y + e.radius * 0.6,
-            vx: Math.cos(angle) * spd,
-            vy: Math.sin(angle) * spd,
-            radius: isComet ? 12 : isEucrito ? 10 : 7,
-            damage: isEucrito ? 10 : 5,
-            pierceLeft: 0,
-            life: 4.0,
-            maxLife: 4.0,
-            angle,
-            trail: [],
-          });
+          const steer = Math.sign(targetX - e.x) * 65 + Math.sin(e.wobblePhase) * 35;
+          e.vx += (steer - e.vx) * Math.min(1, dt * 2.5);
+
+          e.shootTimer -= dt;
+          if (e.shootTimer <= 0 && e.y > 40 && e.y < this.groundY - 110) {
+            const isComet = e.type === 'cometa';
+            const isEucrito = e.type === 'eucrito';
+            e.shootTimer = isComet ? 2.4 : isEucrito ? 2.3 : 2.25;
+            const angle = Math.atan2(
+              this.player.y - 24 - e.y,
+              this.player.x - e.x
+            );
+            const spd = isComet ? 270 : isEucrito ? 295 : 285;
+            this.projectiles.push({
+              id: this.nextEntityId++,
+              kind: isEucrito
+                ? 'magma_ball'
+                : isComet
+                  ? 'comet_ice'
+                  : 'olivine_crystal',
+              fromPlayer: false,
+              x: e.x,
+              y: e.y + e.radius * 0.6,
+              vx: Math.cos(angle) * spd,
+              vy: Math.sin(angle) * spd,
+              radius: isComet ? 12 : isEucrito ? 10 : 7,
+              damage: isEucrito ? 10 : 5,
+              pierceLeft: 0,
+              life: 4.0,
+              maxLife: 4.0,
+              angle,
+              trail: [],
+            });
+          }
+        } else if (e.type === 'acondrito') {
+          // Actively tries to hit Antonio
+          const steer = Math.max(-135, Math.min(135, dxToPlayer * 0.95));
+          e.vx += (steer - e.vx) * Math.min(1, dt * 3.0);
+        } else {
+          // Condrito, Carbonáceo, Siderito, Mesossiderito, Enstatito: gently steer toward Antonio while falling
+          const maxSteer =
+            e.type === 'carbonaceo'
+              ? 58
+              : e.type === 'siderito'
+                ? 36
+                : e.type === 'mesossiderito'
+                  ? e.isSplitChild
+                    ? 82
+                    : 52
+                  : e.type === 'enstatito'
+                    ? 58
+                    : e.type === 'diogenito'
+                      ? 22
+                      : e.type === 'bolido'
+                        ? 40
+                        : 54;
+          const steer = Math.max(-maxSteer, Math.min(maxSteer, dxToPlayer * 0.35));
+          e.vx += (steer - e.vx) * Math.min(1, dt * 2.0);
         }
-      } else if (e.type === 'acondrito') {
-        // Actively tries to hit Antonio
-        const steer = Math.max(-135, Math.min(135, dxToPlayer * 0.95));
-        e.vx += (steer - e.vx) * Math.min(1, dt * 3.0);
-      } else {
-        // Condrito, Carbonáceo, Siderito, Mesossiderito, Enstatito: gently steer toward Antonio while falling
-        const maxSteer =
-          e.type === 'carbonaceo'
-            ? 58
-            : e.type === 'siderito'
-              ? 36
-              : e.type === 'mesossiderito'
-                ? e.isSplitChild
-                  ? 82
-                  : 52
-                : e.type === 'enstatito'
-                  ? 58
-                  : e.type === 'diogenito'
-                    ? 22
-                    : 54;
-        const steer = Math.max(-maxSteer, Math.min(maxSteer, dxToPlayer * 0.35));
-        e.vx += (steer - e.vx) * Math.min(1, dt * 2.0);
+
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        e.x = Math.max(e.radius + 8, Math.min(this.width - e.radius - 8, e.x));
       }
 
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
-      e.x = Math.max(e.radius + 8, Math.min(this.width - e.radius - 8, e.x));
+      // Bólido spontaneously explodes mid-flight between 25% and 75% screen height
+      if (
+        e.type === 'bolido' &&
+        !isParalyzed &&
+        e.explodeY !== undefined &&
+        e.y >= e.explodeY
+      ) {
+        this.triggerBolidoExplosion(e);
+        this.enemies.splice(i, 1);
+        continue;
+      }
 
       // Check direct collision with Antonio
       const playerScale = this.player.scale;
@@ -1329,6 +1777,37 @@ export class GameEngine {
     }
   }
 
+  private triggerBolidoExplosion(enemy: Enemy): void {
+    this.spawnExplosionRing(enemy.x, enemy.y, 115, '#fef08a');
+    this.spawnBurst(enemy.x, enemy.y, '#ffffff', 16);
+    this.spawnBurst(enemy.x, enemy.y, '#facc15', 14);
+    this.triggerShake(0.2, 5.5);
+    soundEngine.playBolidoBurst();
+
+    const shotCount = 10;
+    const baseAngle = Math.random() * Math.PI * 2;
+    const spd = 335;
+    for (let k = 0; k < shotCount; k++) {
+      const ang = baseAngle + (k * Math.PI * 2) / shotCount;
+      this.projectiles.push({
+        id: this.nextEntityId++,
+        kind: 'bolido_light',
+        fromPlayer: false,
+        x: enemy.x,
+        y: enemy.y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        radius: 7.5,
+        damage: 20,
+        pierceLeft: 0,
+        life: 3.6,
+        maxLife: 3.6,
+        angle: ang,
+        trail: [],
+      });
+    }
+  }
+
   private destroyEnemy(
     index: number,
     killedByPlayer: boolean,
@@ -1375,17 +1854,19 @@ export class GameEngine {
         }
       }
 
-      // Gatilho Relâmpago Ficha: doubles fire rate for 1 second on kill
+      // Gatilho Relâmpago Ficha: doubles fire rate for 0.5 seconds on kill
       if (this.hasFicha('gatilho_relampago')) {
-        this.player.fichaFireRateTimer = 1.0;
+        this.player.fichaFireRateTimer = 0.5;
         const boostedInterval = 0.31 / (this.stats.fireRateMultiplier * 2);
         this.player.fireCooldown = Math.min(this.player.fireCooldown, boostedInterval);
       }
 
-      const xpDrop =
+      const eventXpMult = this.activeWaveEventType === 'solar_storm' ? 2 : 1;
+      const baseXpDrop =
         killedByCrit && this.stats.critKillXpBonus > 0
           ? Math.round(e.xpValue * (1 + this.stats.critKillXpBonus))
           : e.xpValue;
+      const xpDrop = baseXpDrop * eventXpMult;
       this.spawnXpOrb(e.x, e.y, xpDrop);
 
       if (killedByCrit && this.stats.critKillXpBonus > 0) {
@@ -1618,8 +2099,24 @@ export class GameEngine {
       const eased = 1 - Math.pow(1 - t, 3);
       b.y = -115 + (b.anchorY - -115) * eased;
 
+      if (b.type === 'allende' && b.allendePieces) {
+        for (const p of b.allendePieces) {
+          p.state = 'united';
+          p.x = b.x + p.ox;
+          p.y = b.y + p.oy;
+          p.rotation = Math.sin(b.sauropodPhase * 1.4 + p.seed) * 0.08;
+        }
+      }
+
       if (t >= 1) {
         b.y = b.anchorY;
+        if (b.type === 'allende' && b.allendePieces) {
+          for (const p of b.allendePieces) {
+            p.state = 'united';
+            p.x = b.x + p.ox;
+            p.y = b.y + p.oy;
+          }
+        }
         b.introState = 'roaring';
         b.introTimer = 0;
         this.triggerShake(0.45, 7);
@@ -1635,6 +2132,8 @@ export class GameEngine {
           soundEngine.playWillametteRoar();
         } else if (b.type === 'barringer') {
           soundEngine.playBarringerRoar();
+        } else if (b.type === 'allende') {
+          soundEngine.playAllendeRoar();
         } else {
           soundEngine.playChicxulubRoar();
         }
@@ -1643,6 +2142,13 @@ export class GameEngine {
     }
 
     if (b.introState !== 'active') {
+      if (b.type === 'allende' && b.allendePieces) {
+        for (const p of b.allendePieces) {
+          p.state = 'united';
+          p.x = b.x + p.ox;
+          p.y = b.y + p.oy;
+        }
+      }
       return;
     }
 
@@ -1675,9 +2181,11 @@ export class GameEngine {
                     ? '#fb923c'
                     : b.type === 'barringer'
                       ? '#fde047'
-                      : b.type === 'chelyabinsk'
-                        ? '#fef9c3'
-                        : '#fbbf24';
+                      : b.type === 'allende'
+                        ? '#818cf8'
+                        : b.type === 'chelyabinsk'
+                          ? '#fef9c3'
+                          : '#fbbf24';
         this.particles.push({
           x: b.x + Math.cos(ang) * startDist,
           y: b.y + Math.sin(ang) * startDist,
@@ -2616,6 +3124,283 @@ export class GameEngine {
           b.barringerNextAttack = 'cactus';
         }
       }
+    } else if (b.type === 'allende') {
+      // Allende, O Enxame Fragmentado:
+      // 1. Shoots small meteorites in all directions that boomerang back into the united pieces
+      // 2. Splits into 5 pieces that fall one by one aiming at Antonio, then all rise from the ground and reunite
+      const aState = b.allendeState ?? 'patrol';
+      const pieces = b.allendePieces ?? [];
+
+      const getHoverTarget = (pieceIdx: number, total: number) => {
+        const margin = 82;
+        const usableW = Math.max(200, this.width - margin * 2);
+        const slot = total > 1 ? pieceIdx / (total - 1) : 0.5;
+        const tx = margin + slot * usableW;
+        const ty = 122 + (pieceIdx % 2 === 0 ? 0 : 40);
+        return { tx, ty };
+      };
+
+      if (aState === 'patrol') {
+        const targetY = 148 + Math.sin(b.phaseTimer * 2.0) * 7;
+        b.y += (targetY - b.y) * Math.min(1, dt * 4.5);
+        b.x += b.patrolDir * 116 * dt;
+        if (b.x > this.width - 96) {
+          b.x = this.width - 96;
+          b.patrolDir = -1;
+        } else if (b.x < 96) {
+          b.x = 96;
+          b.patrolDir = 1;
+        }
+
+        for (const p of pieces) {
+          p.state = 'united';
+          p.x = b.x + p.ox;
+          p.y = b.y + p.oy;
+          p.rotation = Math.sin(b.phaseTimer * 1.4 + p.seed) * 0.08;
+        }
+
+        b.allendeTimer = (b.allendeTimer ?? 1.4) - dt;
+        if (b.allendeTimer <= 0) {
+          const nextAtk = b.allendeNextAttack ?? 'boomerang';
+          if (nextAtk === 'boomerang') {
+            b.allendeState = 'boomerang_burst';
+            b.allendeSubTimer = 0.28;
+            b.allendeTimer = 0.75;
+            this.spawnBurst(b.x, b.y, '#818cf8', 12);
+          } else {
+            b.allendeState = 'splitting';
+            b.allendeTimer = 0.62;
+            // Shuffle piece array order so the 5 pieces fall in varied positions each cycle
+            for (let k = pieces.length - 1; k > 0; k--) {
+              const j = Math.floor(Math.random() * (k + 1));
+              [pieces[k], pieces[j]] = [pieces[j], pieces[k]];
+            }
+            for (const p of pieces) {
+              p.state = 'hover';
+              p.x = b.x + p.ox;
+              p.y = b.y + p.oy;
+              p.vx = 0;
+              p.vy = 0;
+              p.hitPlayer = false;
+            }
+            soundEngine.playAllendeShift(false);
+            this.spawnExplosionRing(b.x, b.y, 95, '#818cf8');
+          }
+        }
+      } else if (aState === 'boomerang_burst') {
+        for (const p of pieces) {
+          p.state = 'united';
+          p.x = b.x + p.ox;
+          p.y = b.y + p.oy;
+        }
+
+        if ((b.allendeSubTimer ?? 0) > 0) {
+          b.allendeSubTimer = (b.allendeSubTimer ?? 0) - dt;
+          if (b.allendeSubTimer <= 0) {
+            // Fire small meteorites in all directions (one aimed directly at Antonio)
+            const shotCount = 10;
+            const aimAng = Math.atan2(
+              this.player.y - 26 - b.y,
+              this.player.x - b.x
+            );
+            const spd = 490;
+            for (let k = 0; k < shotCount; k++) {
+              const ang = aimAng + (k * Math.PI * 2) / shotCount;
+              this.projectiles.push({
+                id: this.nextEntityId++,
+                kind: 'allende_meteorite',
+                fromPlayer: false,
+                x: b.x + Math.cos(ang) * 28,
+                y: b.y + Math.sin(ang) * 28,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                radius: 10,
+                damage: 14,
+                pierceLeft: 0,
+                life: 6.5,
+                maxLife: 6.5,
+                angle: ang,
+                spinSpeed: (k % 2 === 0 ? 1 : -1) * 6.5,
+                boomerangReturnDelay: 1.25,
+                boomerangReturning: false,
+                trail: [],
+              });
+            }
+            this.spawnBurst(b.x, b.y, '#c084fc', 16);
+            soundEngine.playAllendeShift(false);
+          }
+        } else {
+          b.allendeTimer = (b.allendeTimer ?? 0.5) - dt;
+          if (b.allendeTimer <= 0) {
+            b.allendeState = 'patrol';
+            b.allendeTimer = 2.45 + Math.random() * 0.35;
+            b.allendeNextAttack = 'split';
+          }
+        }
+      } else if (aState === 'splitting') {
+        b.allendeTimer = Math.max(0, (b.allendeTimer ?? 0.62) - dt);
+        const progress = 1 - b.allendeTimer / 0.62;
+        const eased = 1 - Math.pow(1 - progress, 3);
+
+        for (let k = 0; k < pieces.length; k++) {
+          const p = pieces[k];
+          const { tx, ty } = getHoverTarget(k, pieces.length);
+          const startX = b.x + p.ox;
+          const startY = b.y + p.oy;
+          p.x = startX + (tx - startX) * eased;
+          p.y = startY + (ty - startY) * eased;
+          p.rotation += dt * (k % 2 === 0 ? 2.4 : -2.4);
+        }
+
+        if (b.allendeTimer <= 0) {
+          b.allendeState = 'dropping';
+          b.allendeDropIndex = 0;
+          b.allendeSubTimer = 0.16;
+        }
+      } else if (aState === 'dropping') {
+        const dropIdx = b.allendeDropIndex ?? 0;
+
+        const psGround = this.player.scale;
+        const playerFootY = this.player.y - 16 * psGround;
+        for (let k = 0; k < pieces.length; k++) {
+          const p = pieces[k];
+          if (p.state === 'hover') {
+            const { tx, ty } = getHoverTarget(k, pieces.length);
+            p.x += (tx - p.x) * Math.min(1, dt * 6);
+            p.y +=
+              (ty + Math.sin(b.phaseTimer * 3.2 + k * 1.4) * 6 - p.y) *
+              Math.min(1, dt * 6);
+            p.rotation += dt * (k % 2 === 0 ? 1.6 : -1.6);
+          } else if (p.state === 'grounded') {
+            // Grounded Allende fragments remain hazardous if stepped on
+            if (
+              Math.hypot(p.x - this.player.x, p.y - playerFootY) <
+              p.radius + 14 * psGround
+            ) {
+              if (this.player.invulnTimer <= 0) {
+                this.spawnBurst(
+                  this.player.x,
+                  this.player.y - 14 * psGround,
+                  '#818cf8',
+                  9
+                );
+              }
+              this.damagePlayer(18, true);
+            }
+          }
+        }
+
+        if (dropIdx < pieces.length) {
+          const active = pieces[dropIdx];
+          if (active.state === 'hover') {
+            b.allendeSubTimer = (b.allendeSubTimer ?? 0.16) - dt;
+            if (b.allendeSubTimer <= 0) {
+              active.state = 'telegraph';
+              active.timer = 0.34;
+              active.hitPlayer = false;
+            }
+          } else if (active.state === 'telegraph') {
+            active.timer -= dt;
+            active.rotation += dt * 7.5;
+            if (active.timer <= 0) {
+              active.state = 'falling';
+              const fallVy = 575;
+              const distY = Math.max(80, this.groundY - active.radius - active.y);
+              const flightT = distY / fallVy;
+              const aimVx = Math.max(
+                -380,
+                Math.min(380, (this.player.x - active.x) / flightT)
+              );
+              active.vx = aimVx;
+              active.vy = fallVy;
+            }
+          } else if (active.state === 'falling') {
+            active.x += active.vx * dt;
+            active.y += active.vy * dt;
+            active.rotation += dt * 5.2;
+            active.x = Math.max(
+              active.radius + 14,
+              Math.min(this.width - active.radius - 14, active.x)
+            );
+
+            const ps = this.player.scale;
+            if (
+              !active.hitPlayer &&
+              Math.hypot(
+                active.x - this.player.x,
+                active.y - (this.player.y - 26 * ps)
+              ) <
+                active.radius + 15 * ps
+            ) {
+              active.hitPlayer = true;
+              this.damagePlayer(22, true);
+            }
+
+            const groundStopY = this.groundY - active.radius * 0.7;
+            if (active.y >= groundStopY) {
+              active.y = groundStopY;
+              active.state = 'grounded';
+              active.vx = 0;
+              active.vy = 0;
+              this.triggerShake(0.16, 4.8);
+              soundEngine.playHobaSlam();
+              this.spawnBurst(active.x, this.groundY - 4, '#818cf8', 11);
+              this.spawnDustPuff(active.x - 16, this.groundY, '#475569');
+              this.spawnDustPuff(active.x + 16, this.groundY, '#475569');
+              b.allendeDropIndex = dropIdx + 1;
+              b.allendeSubTimer =
+                b.allendeDropIndex >= pieces.length ? 0.42 : 0.18;
+            }
+          }
+        } else {
+          // All 5 pieces have fallen -> wait briefly then erupt from the ground and reunite!
+          b.allendeSubTimer = (b.allendeSubTimer ?? 0.42) - dt;
+          if (b.allendeSubTimer <= 0) {
+            b.allendeState = 'reuniting';
+            b.allendeTimer = 0.72;
+            soundEngine.playAllendeShift(true);
+            this.triggerShake(0.22, 5);
+            for (const p of pieces) {
+              p.state = 'rising';
+              p.vx = p.x;
+              p.vy = p.y;
+              this.spawnBurst(p.x, this.groundY - 4, '#818cf8', 9);
+              this.spawnDustPuff(p.x, this.groundY, '#64748b');
+            }
+          }
+        }
+      } else if (aState === 'reuniting') {
+        b.allendeTimer = Math.max(0, (b.allendeTimer ?? 0.72) - dt);
+        const progress = 1 - b.allendeTimer / 0.72;
+        const eased = 1 - Math.pow(1 - progress, 3);
+
+        for (const p of pieces) {
+          const startX = p.vx;
+          const startY = p.vy;
+          const destX = b.x + p.ox;
+          const destY = b.y + p.oy;
+          p.x = startX + (destX - startX) * eased;
+          p.y = startY + (destY - startY) * eased;
+          p.rotation = p.rotation * (1 - eased);
+        }
+
+        if (b.allendeTimer <= 0) {
+          for (const p of pieces) {
+            p.state = 'united';
+            p.x = b.x + p.ox;
+            p.y = b.y + p.oy;
+            p.vx = 0;
+            p.vy = 0;
+            p.rotation = 0;
+          }
+          this.spawnExplosionRing(b.x, b.y, 115, '#818cf8');
+          this.spawnBurst(b.x, b.y, '#c084fc', 16);
+          soundEngine.playAllendeShift(true);
+          b.allendeState = 'patrol';
+          b.allendeTimer = 1.5 + Math.random() * 0.35;
+          b.allendeNextAttack = 'boomerang';
+        }
+      }
     }
   }
 
@@ -2681,7 +3466,9 @@ export class GameEngine {
                 ? '#ea580c'
                 : b.type === 'barringer'
                   ? '#eab308'
-                  : '#f59e0b';
+                  : b.type === 'allende'
+                    ? '#818cf8'
+                    : '#f59e0b';
     this.spawnBurst(b.x, b.y, color, 38);
     this.spawnBurst(b.x, b.y, '#ffffff', 28);
     this.spawnBurst(b.x, b.y, '#fef08a', 20);
@@ -2760,16 +3547,63 @@ export class GameEngine {
         if (target) {
           this.steerProjectileToward(proj, target.x, target.y, 2.65, dt);
         }
+      } else if (proj.kind === 'allende_meteorite') {
+        if (!proj.boomerangReturning) {
+          const nearEdge =
+            (proj.x <= 22 && proj.vx < 0) ||
+            (proj.x >= this.width - 22 && proj.vx > 0) ||
+            (proj.y <= 22 && proj.vy < 0) ||
+            (proj.y >= this.groundY - 12 && proj.vy > 0);
+          if (
+            nearEdge ||
+            (proj.age ?? 0) >= (proj.boomerangReturnDelay ?? 1.25)
+          ) {
+            proj.boomerangReturning = true;
+            if (nearEdge) {
+              this.spawnBurst(proj.x, proj.y, '#818cf8', 4);
+            }
+          }
+        }
+        if (proj.boomerangReturning) {
+          if (
+            this.boss &&
+            this.boss.type === 'allende' &&
+            !this.boss.dying &&
+            (this.boss.allendeState === 'patrol' ||
+              this.boss.allendeState === 'boomerang_burst' ||
+              this.boss.allendeState === 'splitting')
+          ) {
+            const dxB = this.boss.x - proj.x;
+            const dyB = this.boss.y - proj.y;
+            const distB = Math.hypot(dxB, dyB);
+            if (distB < 38) {
+              this.spawnBurst(proj.x, proj.y, '#818cf8', 4);
+              this.projectiles.splice(i, 1);
+              continue;
+            }
+            const retSpeed = 480;
+            const targetVx = (dxB / (distB || 1)) * retSpeed;
+            const targetVy = (dyB / (distB || 1)) * retSpeed;
+            const blend = Math.min(1, dt * 6.5);
+            proj.vx += (targetVx - proj.vx) * blend;
+            proj.vy += (targetVy - proj.vy) * blend;
+          } else {
+            proj.life = Math.min(proj.life, 0.8);
+          }
+        }
       }
 
-      if (proj.kind === 'willamette_smoke_drop') {
+      if (
+        proj.kind === 'willamette_smoke_drop' ||
+        proj.kind === 'event_meteor_rain'
+      ) {
         if ((proj.telegraphTimer ?? 0) > 0) {
           proj.telegraphTimer = Math.max(0, (proj.telegraphTimer ?? 0) - dt);
           proj.y = -52;
           proj.vx = 0;
           proj.vy = 0;
           if (proj.telegraphTimer <= 0) {
-            proj.vy = 840;
+            proj.vy = proj.kind === 'event_meteor_rain' ? 860 : 840;
           }
         }
       }
@@ -2807,12 +3641,18 @@ export class GameEngine {
       }
 
       const skipTopCull =
-        proj.kind === 'willamette_smoke_drop' && (proj.telegraphTimer ?? 0) > 0;
+        (proj.kind === 'willamette_smoke_drop' ||
+          proj.kind === 'event_meteor_rain') &&
+        (proj.telegraphTimer ?? 0) > 0;
+      const isBoomerang = proj.kind === 'allende_meteorite';
+      const cullSide = isBoomerang ? 280 : 90;
+      const cullTop = isBoomerang ? 280 : 140;
+      const cullBottom = isBoomerang ? 240 : 90;
       if (
-        proj.x < -90 ||
-        proj.x > this.width + 90 ||
-        (!skipTopCull && proj.y < -140) ||
-        proj.y > this.height + 90
+        proj.x < -cullSide ||
+        proj.x > this.width + cullSide ||
+        (!skipTopCull && proj.y < -cullTop) ||
+        proj.y > this.height + cullBottom
       ) {
         this.projectiles.splice(i, 1);
         continue;
@@ -2842,7 +3682,6 @@ export class GameEngine {
           x: number;
           y: number;
           excludeId: number;
-          dmg: number;
         }> = [];
         for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
           const e = this.enemies[ei];
@@ -2868,11 +3707,13 @@ export class GameEngine {
               }
             }
 
-            const hitDamage = this.computeFichaHitDamage(
+            const { damage: hitDamage, isPulso2x } = this.computeFichaHitDamage(
               proj.damage,
               e.x,
               e.y,
-              (e.markedTimer ?? 0) > 0
+              (e.markedTimer ?? 0) > 0,
+              e.hp,
+              proj.kind === 'player_laser'
             );
             e.hp -= hitDamage;
             e.hitFlash = 0.08;
@@ -2909,35 +3750,40 @@ export class GameEngine {
                 x: e.x,
                 y: e.y,
                 excludeId: e.id,
-                dmg: hitDamage,
               });
             }
 
             this.spawnFloatingText(
               e.x + (Math.random() - 0.5) * 16,
               e.y - e.radius - 4,
-              proj.isCrit
-                ? `${this.formatDmg(hitDamage)}!`
-                : this.formatDmg(hitDamage),
-              proj.isOvercharged
-                ? '#67e8f9'
+              isPulso2x
+                ? `${this.formatDmg(hitDamage)} 2x!`
                 : proj.isCrit
-                  ? '#facc15'
-                  : '#f8fafc',
-              proj.isCrit ? 18 : 14,
-              proj.isCrit
+                  ? `${this.formatDmg(hitDamage)}!`
+                  : this.formatDmg(hitDamage),
+              isPulso2x
+                ? '#fb7185'
+                : proj.isOvercharged
+                  ? '#67e8f9'
+                  : proj.isCrit
+                    ? '#facc15'
+                    : '#f8fafc',
+              isPulso2x || proj.isCrit ? 18 : 14,
+              isPulso2x || proj.isCrit
             );
             this.spawnBurst(
               proj.x,
               proj.y,
-              proj.isOvercharged
-                ? '#67e8f9'
-                : proj.isCrit
-                  ? '#facc15'
-                  : '#38bdf8',
-              4
+              isPulso2x
+                ? '#fb7185'
+                : proj.isOvercharged
+                  ? '#67e8f9'
+                  : proj.isCrit
+                    ? '#facc15'
+                    : '#38bdf8',
+              isPulso2x ? 7 : 4
             );
-            soundEngine.playHit(proj.isCrit);
+            soundEngine.playHit(proj.isCrit || isPulso2x);
 
             // Diogenito reflects every hitting player projectile back toward Antonio as a reddish 15-dmg bolt
             if (e.type === 'diogenito') {
@@ -2983,7 +3829,7 @@ export class GameEngine {
 
         if (pendingArcs.length > 0) {
           for (const arc of pendingArcs) {
-            this.triggerOverchargedArc(arc.x, arc.y, arc.excludeId, arc.dmg, false);
+            this.triggerOverchargedArc(arc.x, arc.y, arc.excludeId, false);
           }
         }
 
@@ -3002,7 +3848,15 @@ export class GameEngine {
             b.type === 'hoba'
               ? Math.abs(proj.x - b.x) < 64 + proj.radius &&
                 Math.abs(proj.y - b.y) < 30 + proj.radius
-              : Math.hypot(proj.x - b.x, proj.y - b.y) < proj.radius + b.radius;
+              : b.type === 'allende' &&
+                  b.allendePieces &&
+                  (b.allendeState === 'splitting' ||
+                    b.allendeState === 'dropping' ||
+                    b.allendeState === 'reuniting')
+                ? b.allendePieces.some(
+                    (p) => Math.hypot(proj.x - p.x, proj.y - p.y) < proj.radius + p.radius
+                  )
+                : Math.hypot(proj.x - b.x, proj.y - b.y) < proj.radius + b.radius;
           if (hitBoss) {
             b.hitIds.add(proj.id);
 
@@ -3020,11 +3874,13 @@ export class GameEngine {
               }
             }
 
-            const hitDamage = this.computeFichaHitDamage(
+            const { damage: hitDamage, isPulso2x } = this.computeFichaHitDamage(
               proj.damage,
               b.x,
               b.y,
-              (b.markedTimer ?? 0) > 0
+              (b.markedTimer ?? 0) > 0,
+              b.hp,
+              proj.kind === 'player_laser'
             );
             b.hp -= hitDamage;
             b.hitFlash = 0.07;
@@ -3037,31 +3893,37 @@ export class GameEngine {
             this.spawnFloatingText(
               proj.x,
               proj.y - 10,
-              proj.isCrit
-                ? `${this.formatDmg(hitDamage)}!`
-                : this.formatDmg(hitDamage),
-              proj.isOvercharged
-                ? '#67e8f9'
+              isPulso2x
+                ? `${this.formatDmg(hitDamage)} 2x!`
                 : proj.isCrit
-                  ? '#facc15'
-                  : '#e2e8f0',
-              proj.isCrit ? 18 : 14,
-              proj.isCrit
+                  ? `${this.formatDmg(hitDamage)}!`
+                  : this.formatDmg(hitDamage),
+              isPulso2x
+                ? '#fb7185'
+                : proj.isOvercharged
+                  ? '#67e8f9'
+                  : proj.isCrit
+                    ? '#facc15'
+                    : '#e2e8f0',
+              isPulso2x || proj.isCrit ? 18 : 14,
+              isPulso2x || proj.isCrit
             );
             this.spawnBurst(
               proj.x,
               proj.y,
-              proj.isOvercharged
-                ? '#67e8f9'
-                : proj.isCrit
-                  ? '#facc15'
-                  : '#38bdf8',
-              4
+              isPulso2x
+                ? '#fb7185'
+                : proj.isOvercharged
+                  ? '#67e8f9'
+                  : proj.isCrit
+                    ? '#facc15'
+                    : '#38bdf8',
+              isPulso2x ? 7 : 4
             );
-            soundEngine.playHit(proj.isCrit);
+            soundEngine.playHit(proj.isCrit || isPulso2x);
 
             if (proj.isOvercharged && b.hp > 0) {
-              this.triggerOverchargedArc(b.x, b.y, b.id, hitDamage, true);
+              this.triggerOverchargedArc(b.x, b.y, b.id, true);
             }
 
             if (b.hp <= 0) {
@@ -3080,7 +3942,9 @@ export class GameEngine {
         // Rising vent smoke & telegraphed queued drops do not damage Antonio yet
         if (
           proj.kind === 'willamette_smoke_rise' ||
-          (proj.kind === 'willamette_smoke_drop' && (proj.telegraphTimer ?? 0) > 0)
+          ((proj.kind === 'willamette_smoke_drop' ||
+            proj.kind === 'event_meteor_rain') &&
+            (proj.telegraphTimer ?? 0) > 0)
         ) {
           continue;
         }
@@ -3102,7 +3966,7 @@ export class GameEngine {
             proj.y,
             proj.kind === 'comet_ice'
               ? '#67e8f9'
-              : proj.kind === 'magma_ball'
+              : proj.kind === 'magma_ball' || proj.kind === 'event_meteor_rain'
                 ? '#fb923c'
                 : proj.kind === 'willamette_smoke_drop'
                   ? '#64748b'
@@ -3111,7 +3975,11 @@ export class GameEngine {
                     : proj.kind === 'barringer_cactus' ||
                         proj.kind === 'barringer_thorn'
                       ? '#4ade80'
-                      : '#ef4444',
+                      : proj.kind === 'bolido_light'
+                        ? '#fef08a'
+                        : proj.kind === 'allende_meteorite'
+                          ? '#818cf8'
+                          : '#ef4444',
             8
           );
           this.projectiles.splice(i, 1);
@@ -3162,7 +4030,9 @@ export class GameEngine {
           proj.kind === 'chicxulub_trex' ||
           proj.kind === 'chelyabinsk_ray' ||
           proj.kind === 'willamette_smoke_drop' ||
-          proj.kind === 'barringer_thorn'
+          proj.kind === 'event_meteor_rain' ||
+          proj.kind === 'barringer_thorn' ||
+          proj.kind === 'bolido_light'
         ) {
           if (proj.y >= this.groundY) {
             this.spawnBurst(
@@ -3170,18 +4040,21 @@ export class GameEngine {
               this.groundY,
               proj.kind === 'comet_ice'
                 ? '#67e8f9'
-                : proj.kind === 'magma_ball'
+                : proj.kind === 'magma_ball' || proj.kind === 'event_meteor_rain'
                   ? '#fb923c'
                   : proj.kind === 'diogenito_reflected'
                     ? '#ef4444'
-                    : proj.kind === 'chelyabinsk_ray'
+                    : proj.kind === 'chelyabinsk_ray' || proj.kind === 'bolido_light'
                       ? '#fef08a'
                       : proj.kind === 'willamette_smoke_drop'
                         ? '#475569'
                         : proj.kind === 'barringer_thorn'
                           ? '#4ade80'
                           : '#94a3b8',
-              proj.kind === 'willamette_smoke_drop' ? 10 : 5
+              proj.kind === 'willamette_smoke_drop' ||
+                proj.kind === 'event_meteor_rain'
+                ? 10
+                : 5
             );
             this.projectiles.splice(i, 1);
           }
@@ -3266,8 +4139,10 @@ export class GameEngine {
     baseDamage: number,
     targetX: number,
     targetY: number,
-    isTargetMarked = false
-  ): number {
+    isTargetMarked = false,
+    targetCurrentHp = 0,
+    allowPulsoDestruidor = false
+  ): { damage: number; isPulso2x: boolean } {
     let bonus = 0;
 
     // Botas Propulsoras Ficha: +25% damage when hitting while walking
@@ -3291,116 +4166,170 @@ export class GameEngine {
       bonus += 0.25;
     }
 
-    const totalDamage = baseDamage * (1 + bonus);
-    return isTargetMarked ? totalDamage * 1.25 : totalDamage;
+    const baseTotal = baseDamage * (1 + bonus);
+    let totalDamage = isTargetMarked ? baseTotal * 1.25 : baseTotal;
+    let isPulso2x = false;
+
+    // Núcleo Sobrecarregado Ficha (Pulso Destruidor):
+    // 20% chance per shot to deal 2x damage if target current HP > player base damage
+    if (
+      allowPulsoDestruidor &&
+      this.hasFicha('nucleo_sobrecarregado') &&
+      targetCurrentHp > this.stats.damage &&
+      Math.random() < 0.2
+    ) {
+      totalDamage *= 2;
+      isPulso2x = true;
+    }
+
+    return { damage: totalDamage, isPulso2x };
   }
 
   private triggerOverchargedArc(
     originX: number,
     originY: number,
     excludeId: number,
-    hitDamage: number,
     hitWasBoss: boolean
   ): void {
-    const maxRadius = 230;
-    const candidates = this.enemies
-      .filter((e) => e.id !== excludeId && (e.spawnInvulnTimer ?? 0) <= 0)
-      .map((e) => ({
-        id: e.id,
-        dist: Math.hypot(e.x - originX, e.y - originY),
-      }))
-      .filter((c) => c.dist <= maxRadius)
-      .sort((a, b) => a.dist - b.dist)
-      .slice(0, 2);
+    const maxRadius = 250;
+    const maxRays = Math.max(1, Math.round(this.stats.chainLightningRays));
+    const baseArcDamage = Math.max(0.5, this.stats.damage * 0.5);
+    const canParalyze = this.hasFicha('descarga_em_cadeia');
 
-    soundEngine.playElectricArc();
-
-    if (candidates.length > 0) {
-      const arcDmg = Math.max(0.5, hitDamage * 0.6);
-      const killIds: number[] = [];
-
-      for (const c of candidates) {
-        const target = this.enemies.find((e) => e.id === c.id);
-        if (!target) continue;
-        target.hp -= arcDmg;
-        target.hitFlash = 0.1;
-        this.lightningArcs.push({
-          x1: originX,
-          y1: originY,
-          x2: target.x,
-          y2: target.y,
-          life: 0.18,
-          maxLife: 0.18,
-        });
-        this.spawnFloatingText(
-          target.x,
-          target.y - target.radius - 4,
-          this.formatDmg(arcDmg),
-          '#67e8f9',
-          13
-        );
-        this.spawnBurst(target.x, target.y, '#67e8f9', 5);
-        if (target.hp <= 0) {
-          killIds.push(target.id);
-        }
-      }
-
-      for (const kId of killIds) {
-        const idx = this.enemies.findIndex((e) => e.id === kId);
-        if (idx !== -1) {
-          this.destroyEnemy(idx, true, false);
-        }
-      }
-      return;
+    const visitedEnemyIds = new Set<number>();
+    if (!hitWasBoss) {
+      visitedEnemyIds.add(excludeId);
     }
 
-    // Isolated target fallback (+25% bonus shock damage on boss or lone meteor)
-    const soloBonusDmg = Math.max(0.5, hitDamage * 0.25);
-    if (hitWasBoss && this.boss && !this.boss.dying) {
-      this.boss.hp -= soloBonusDmg;
-      this.boss.hitFlash = 0.09;
-      this.spawnFloatingText(
-        this.boss.x + (Math.random() - 0.5) * 24,
-        this.boss.y - this.boss.radius - 8,
-        `+${this.formatDmg(soloBonusDmg)}`,
-        '#67e8f9',
-        14
-      );
-      for (let k = 0; k < 2; k++) {
-        const ang = Math.random() * Math.PI * 2;
-        this.lightningArcs.push({
-          x1: originX,
-          y1: originY,
-          x2: originX + Math.cos(ang) * (this.boss.radius * 0.9),
-          y2: originY + Math.sin(ang) * (this.boss.radius * 0.9),
-          life: 0.16,
-          maxLife: 0.16,
-        });
-      }
-    } else if (!hitWasBoss) {
-      const loneIdx = this.enemies.findIndex((e) => e.id === excludeId);
-      if (loneIdx !== -1) {
-        const lone = this.enemies[loneIdx];
-        lone.hp -= soloBonusDmg;
-        lone.hitFlash = 0.1;
-        this.spawnFloatingText(
-          lone.x,
-          lone.y - lone.radius - 14,
-          `+${this.formatDmg(soloBonusDmg)}`,
-          '#67e8f9',
-          13
-        );
-        this.lightningArcs.push({
-          x1: originX - 18,
-          y1: originY - 12,
-          x2: originX + 18,
-          y2: originY + 12,
-          life: 0.16,
-          maxLife: 0.16,
-        });
-        if (lone.hp <= 0) {
-          this.destroyEnemy(loneIdx, true, false);
+    let curX = originX;
+    let curY = originY;
+    let bossStruck = hitWasBoss;
+    const killIds: number[] = [];
+    let arcsTriggered = 0;
+
+    for (let step = 0; step < maxRays; step++) {
+      let bestTarget: Enemy | null = null;
+      let bestDist = maxRadius;
+
+      for (const candidate of this.enemies) {
+        if (visitedEnemyIds.has(candidate.id)) continue;
+        if ((candidate.spawnInvulnTimer ?? 0) > 0) continue;
+        const d = Math.hypot(candidate.x - curX, candidate.y - curY);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestTarget = candidate;
         }
+      }
+
+      let jumpToBoss = false;
+      if (
+        !bossStruck &&
+        this.boss &&
+        this.boss.introState === 'active' &&
+        !this.boss.dying &&
+        this.boss.alpha > 0.35
+      ) {
+        const bDist = Math.hypot(this.boss.x - curX, this.boss.y - curY);
+        if (bDist <= bestDist) {
+          bestDist = bDist;
+          jumpToBoss = true;
+        }
+      }
+
+      if (jumpToBoss && this.boss) {
+        bossStruck = true;
+        arcsTriggered += 1;
+        const markMult = (this.boss.markedTimer ?? 0) > 0 ? 1.25 : 1;
+        const arcDmg = baseArcDamage * markMult;
+        this.boss.hp -= arcDmg;
+        this.boss.hitFlash = 0.09;
+
+        this.lightningArcs.push({
+          x1: curX,
+          y1: curY,
+          x2: this.boss.x,
+          y2: this.boss.y,
+          life: 0.2,
+          maxLife: 0.2,
+        });
+        this.spawnFloatingText(
+          this.boss.x + (Math.random() - 0.5) * 20,
+          this.boss.y - this.boss.radius - 6,
+          this.formatDmg(arcDmg),
+          '#67e8f9',
+          14
+        );
+        this.spawnBurst(this.boss.x, this.boss.y, '#67e8f9', 6);
+        curX = this.boss.x;
+        curY = this.boss.y;
+        if (this.boss.hp <= 0) {
+          this.startBossDeath(false);
+        }
+        continue;
+      }
+
+      if (!bestTarget) break;
+
+      visitedEnemyIds.add(bestTarget.id);
+      arcsTriggered += 1;
+
+      const markMult = (bestTarget.markedTimer ?? 0) > 0 ? 1.25 : 1;
+      const arcDmg = baseArcDamage * markMult;
+      bestTarget.hp -= arcDmg;
+      bestTarget.hitFlash = 0.1;
+
+      if (bestTarget.type === 'enstatito') {
+        bestTarget.cloakRevealTimer = 0.2;
+        bestTarget.cloakAlpha = 0.95;
+      }
+
+      if (canParalyze && bestTarget.hp > 0) {
+        const wasParalyzed = (bestTarget.paralyzeTimer ?? 0) > 0;
+        bestTarget.paralyzeTimer = Math.max(bestTarget.paralyzeTimer ?? 0, 0.5);
+        if (!wasParalyzed) {
+          this.spawnFloatingText(
+            bestTarget.x,
+            bestTarget.y - bestTarget.radius - 18,
+            'Paralisado!',
+            '#c084fc',
+            11
+          );
+        }
+      }
+
+      this.lightningArcs.push({
+        x1: curX,
+        y1: curY,
+        x2: bestTarget.x,
+        y2: bestTarget.y,
+        life: 0.2,
+        maxLife: 0.2,
+      });
+      this.spawnFloatingText(
+        bestTarget.x,
+        bestTarget.y - bestTarget.radius - 4,
+        this.formatDmg(arcDmg),
+        '#67e8f9',
+        13
+      );
+      this.spawnBurst(bestTarget.x, bestTarget.y, '#67e8f9', 5);
+
+      curX = bestTarget.x;
+      curY = bestTarget.y;
+
+      if (bestTarget.hp <= 0) {
+        killIds.push(bestTarget.id);
+      }
+    }
+
+    if (arcsTriggered > 0) {
+      soundEngine.playElectricArc();
+    }
+
+    for (const kId of killIds) {
+      const idx = this.enemies.findIndex((e) => e.id === kId);
+      if (idx !== -1) {
+        this.destroyEnemy(idx, true, false);
       }
     }
   }
@@ -3858,6 +4787,12 @@ export class GameEngine {
         outline: '#09090b',
         spark: '#fca5a5',
       },
+      bolido: {
+        primary: '#fef08a',
+        shard: '#f59e0b',
+        outline: '#ffffff',
+        spark: '#ffffff',
+      },
     };
     const pal = paletteMap[e.type];
     const heavy = e.radius >= 27;
@@ -4119,8 +5054,83 @@ export class GameEngine {
       lightningArcs: this.lightningArcs,
       mouseX: this.mouseX,
       controlsInverted: this.controlsInverted,
+      gravityTint: this.gravityTint,
+      solarStormActive: this.activeWaveEventType === 'solar_storm',
       isPlaying,
     };
+  }
+
+  private getActiveWaveEventSnapshot(): ActiveWaveEventSnapshot | null {
+    if (!this.activeWaveEventType) return null;
+    if (this.activeWaveEventType === 'gravity_shift') {
+      const detail =
+        this.activeGravityVariant === 'low'
+          ? 'Baixa · Pulos mais leves'
+          : this.activeGravityVariant === 'high'
+            ? 'Alta · Pulos mais pesados'
+            : this.gravityTint < -0.2
+              ? 'Oscilando · Leve'
+              : this.gravityTint > 0.2
+                ? 'Oscilando · Pesada'
+                : 'Oscilando · Neutra';
+      return {
+        type: 'gravity_shift',
+        label: 'Gravidade Alterada',
+        detail,
+        gravityVariant: this.activeGravityVariant,
+        gravityTint: this.gravityTint,
+      };
+    }
+    if (this.activeWaveEventType === 'solar_storm') {
+      return {
+        type: 'solar_storm',
+        label: 'Tempestade Solar',
+        detail: '2x XP em todos os meteoros',
+      };
+    }
+    if (this.activeWaveEventType === 'sandstorm') {
+      return {
+        type: 'sandstorm',
+        label: 'Tempestade de Areia',
+        detail: 'Direção invertida na onda inteira',
+      };
+    }
+    return {
+      type: 'meteor_rain',
+      label: 'Chuva de Meteoros',
+      detail: 'Desvie dos meteoros caindo do céu',
+    };
+  }
+
+  private getWaveTimelineNodes(): WaveTimelineNode[] {
+    this.ensureWavePlansUpTo(this.wave + 2);
+    const offsets: Array<-2 | -1 | 0 | 1 | 2> = [-2, -1, 0, 1, 2];
+    return offsets.map((offset) => {
+      const targetWave = this.wave + offset;
+      if (targetWave < 1) {
+        return {
+          wave: targetWave,
+          offset,
+          exists: false,
+          isCurrent: false,
+          isBoss: false,
+          eventType: null,
+          shootingStarVariant: null,
+        };
+      }
+      const plan = this.wavePlans.get(targetWave);
+      return {
+        wave: targetWave,
+        offset,
+        exists: true,
+        isCurrent: offset === 0,
+        isBoss: plan?.isBoss ?? targetWave % 10 === 0,
+        eventType: plan?.eventType ?? null,
+        gravityVariant: plan?.gravityVariant,
+        shootingStarVariant: plan?.shootingStarVariant ?? null,
+        newMeteorName: this.getNewMeteorNameForWave(targetWave),
+      };
+    });
   }
 
   public getHudSnapshot(): HudSnapshot {
@@ -4170,6 +5180,8 @@ export class GameEngine {
           }
         : null,
       controlsInverted: this.controlsInverted,
+      waveEvent: this.getActiveWaveEventSnapshot(),
+      waveTimeline: this.getWaveTimelineNodes(),
     };
   }
 }

@@ -1,4 +1,9 @@
-import { CardDefinition, CardRarity, PlayerStats } from './types';
+import {
+  CardDefinition,
+  CardRarity,
+  PlayerStats,
+  ShootingStarVariant,
+} from './types';
 
 export const UPGRADE_CARDS: CardDefinition[] = [
   // ================= COMUNS (CARTAS AZUIS) =================
@@ -123,6 +128,7 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+1 de perfuração para os disparos atravessarem meteoros.',
     rarity: 'rara',
     icon: 'move-up',
+    trioMultiplier: 2,
     apply: (stats, _player, powerMultiplier = 1) => {
       stats.pierce = Number((stats.pierce + powerMultiplier).toFixed(2));
     },
@@ -167,6 +173,7 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+1 pulo extra no ar para manobras evasivas.',
     rarity: 'rara',
     icon: 'chevrons-up',
+    trioMultiplier: 2,
     apply: (stats, _player, powerMultiplier = 1) => {
       stats.extraAirJumps = Number(
         (stats.extraAirJumps + powerMultiplier).toFixed(2)
@@ -221,6 +228,7 @@ export const UPGRADE_CARDS: CardDefinition[] = [
     description: '+1 opção extra de carta sempre que você subir de nível.',
     rarity: 'epica',
     icon: 'layers',
+    trioMultiplier: 2,
     apply: (stats, _player, powerMultiplier = 1) => {
       stats.cardChoicesBonus = Number(
         (stats.cardChoicesBonus + powerMultiplier).toFixed(2)
@@ -253,6 +261,21 @@ export const UPGRADE_CARDS: CardDefinition[] = [
       stats.critKillXpBonus = Number(
         (stats.critKillXpBonus + 0.25 * powerMultiplier).toFixed(3)
       );
+    },
+  },
+  {
+    id: 'descarga_em_cadeia',
+    name: 'Descarga em Cadeia',
+    description:
+      '+10% de chance de laser sobrecarregado que salta 1 raio (50% do dano base). Acumula mais raios.',
+    rarity: 'epica',
+    icon: 'cloud-lightning',
+    trioMultiplier: 2,
+    apply: (stats, _player, powerMultiplier = 1) => {
+      stats.chainLightningChance = Number(
+        Math.min(1, stats.chainLightningChance + 0.1 * powerMultiplier).toFixed(2)
+      );
+      stats.chainLightningRays += Math.round(powerMultiplier);
     },
   },
   // ================= LENDÁRIAS (CARTAS AMARELAS · ESTRELA CADENTE) =================
@@ -339,7 +362,32 @@ export const CARD_BY_ID: Record<string, CardDefinition> = Object.fromEntries(
   UPGRADE_CARDS.map((card) => [card.id, card])
 );
 
-export function rollSpecialCards(): CardDefinition[] {
+export function getTrioPowerMultiplier(card: CardDefinition): number {
+  return card.trioMultiplier ?? 1.5;
+}
+
+const SHOOTING_STAR_POOL_IDS: Record<
+  Exclude<ShootingStarVariant, 'yellow'>,
+  [string, string]
+> = {
+  red: ['estrela_restauracao', 'estrela_vitalidade'],
+  blue: ['estrela_raridade', 'estrela_epica'],
+  green: ['estrela_fortuna', 'estrela_sabedoria'],
+};
+
+export function rollSpecialCards(
+  variant: ShootingStarVariant = 'yellow'
+): CardDefinition[] {
+  if (variant !== 'yellow') {
+    const ids = SHOOTING_STAR_POOL_IDS[variant];
+    const specific = ids
+      .map((id) => CARD_BY_ID[id])
+      .filter((c): c is CardDefinition => Boolean(c));
+    if (specific.length > 0) {
+      return specific;
+    }
+  }
+
   const pool = [...SPECIAL_CARDS];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));

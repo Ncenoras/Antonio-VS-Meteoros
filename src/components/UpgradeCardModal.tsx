@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   ChevronLeft,
@@ -9,13 +9,19 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import { getTrioPowerMultiplier } from '../game/cards';
 import { getFichaForCard, getRequiredCardsForFicha } from '../game/fichas';
-import { CardDefinition, CardRarity } from '../game/types';
+import {
+  CardDefinition,
+  CardRarity,
+  ShootingStarVariant,
+} from '../game/types';
 import { CardIcon } from './CardIcon';
 import { CardShaderOverlay, useCardTiltShader } from './CardShaderOverlay';
 
 interface UpgradeCardModalProps {
   mode?: 'level_up' | 'shooting_star';
+  shootingStarVariant?: ShootingStarVariant;
   level: number;
   hp: number;
   maxHp: number;
@@ -36,6 +42,12 @@ interface TrioDescriptionSpec {
   prefix?: string;
   suffix?: string;
   after: string;
+  afterBoosted?: string;
+  secondBaseValue?: number;
+  secondPrefix?: string;
+  secondSuffix?: string;
+  secondAfter?: string;
+  secondAfterBoosted?: string;
 }
 
 const TRIO_DESCRIPTION_SPECS: Record<string, TrioDescriptionSpec> = {
@@ -70,6 +82,7 @@ const TRIO_DESCRIPTION_SPECS: Record<string, TrioDescriptionSpec> = {
     baseValue: 1,
     prefix: '+',
     after: ' pulo extra no ar para manobras evasivas.',
+    afterBoosted: ' pulos extras no ar para manobras evasivas.',
   },
   sintonia_epica: {
     before: '',
@@ -97,6 +110,7 @@ const TRIO_DESCRIPTION_SPECS: Record<string, TrioDescriptionSpec> = {
     baseValue: 1,
     prefix: '+',
     after: ' opção extra de carta sempre que você subir de nível.',
+    afterBoosted: ' opções extras de carta sempre que você subir de nível.',
   },
   robozinho_guardiao: {
     before: 'Cria 1 drone robótico que segue Antonio e dispara lasers com ',
@@ -111,11 +125,25 @@ const TRIO_DESCRIPTION_SPECS: Record<string, TrioDescriptionSpec> = {
     suffix: '%',
     after: ' de XP ganho ao destruir um inimigo com dano crítico.',
   },
+  descarga_em_cadeia: {
+    before: '',
+    baseValue: 10,
+    prefix: '+',
+    suffix: '%',
+    after: ' de chance de laser sobrecarregado que salta ',
+    secondBaseValue: 1,
+    secondAfter: ' raio (50% do dano base). Acumula mais raios.',
+    secondAfterBoosted: ' raios (50% do dano base). Acumula mais raios.',
+  },
 };
 
-function formatTrioScaledNumber(baseValue: number, progress: number): string {
-  const target = baseValue * 1.5;
-  const current = baseValue * (1 + 0.5 * progress);
+function formatTrioScaledNumber(
+  baseValue: number,
+  progress: number,
+  multiplier: number
+): string {
+  const target = baseValue * multiplier;
+  const current = baseValue * (1 + (multiplier - 1) * progress);
   const hasHalfDecimal = Math.abs(target - Math.round(target)) > 0.01;
   if (hasHalfDecimal) {
     return Number(current.toFixed(1)).toLocaleString('pt-BR', {
@@ -126,36 +154,156 @@ function formatTrioScaledNumber(baseValue: number, progress: number): string {
   return Math.round(current).toLocaleString('pt-BR');
 }
 
+function TrioAnimatedDescription({
+  spec,
+  multiplier,
+  trioPhase,
+}: {
+  spec: TrioDescriptionSpec;
+  multiplier: number;
+  trioPhase: TrioPhase;
+}) {
+  const valueRef = useRef<HTMLSpanElement | null>(null);
+  const afterRef = useRef<HTMLSpanElement | null>(null);
+  const secondValueRef = useRef<HTMLSpanElement | null>(null);
+  const secondAfterRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (trioPhase !== 'animating') return;
+
+    const countDuration = 680;
+    const startTime = performance.now();
+    let rafId = 0;
+    let lastValueText = '';
+    let lastAfterText = '';
+    let lastSecondValueText = '';
+    let lastSecondAfterText = '';
+
+    const updateDom = (progress: number) => {
+      const nextValueText = `${spec.prefix ?? ''}${formatTrioScaledNumber(
+        spec.baseValue,
+        progress,
+        multiplier
+      )}${spec.suffix ?? ''}`;
+      if (valueRef.current && nextValueText !== lastValueText) {
+        valueRef.current.textContent = nextValueText;
+        lastValueText = nextValueText;
+      }
+      if (afterRef.current && spec.afterBoosted) {
+        const current = spec.baseValue * (1 + (multiplier - 1) * progress);
+        const nextAfter = Math.round(current) >= 2 ? spec.afterBoosted : spec.after;
+        if (nextAfter !== lastAfterText) {
+          afterRef.current.textContent = nextAfter;
+          lastAfterText = nextAfter;
+        }
+      }
+      if (spec.secondBaseValue !== undefined) {
+        const nextSecondValueText = `${spec.secondPrefix ?? ''}${formatTrioScaledNumber(
+          spec.secondBaseValue,
+          progress,
+          multiplier
+        )}${spec.secondSuffix ?? ''}`;
+        if (
+          secondValueRef.current &&
+          nextSecondValueText !== lastSecondValueText
+        ) {
+          secondValueRef.current.textContent = nextSecondValueText;
+          lastSecondValueText = nextSecondValueText;
+        }
+        if (secondAfterRef.current && spec.secondAfterBoosted) {
+          const currentSecond =
+            spec.secondBaseValue * (1 + (multiplier - 1) * progress);
+          const nextSecondAfter =
+            Math.round(currentSecond) >= 2
+              ? spec.secondAfterBoosted
+              : (spec.secondAfter ?? '');
+          if (nextSecondAfter !== lastSecondAfterText) {
+            secondAfterRef.current.textContent = nextSecondAfter;
+            lastSecondAfterText = nextSecondAfter;
+          }
+        }
+      }
+    };
+
+    const step = (now: number) => {
+      const raw = Math.min(1, (now - startTime) / countDuration);
+      const eased = 1 - Math.pow(1 - raw, 2);
+      updateDom(eased);
+      if (raw < 1) {
+        rafId = requestAnimationFrame(step);
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [multiplier, spec, trioPhase]);
+
+  const progress = trioPhase === 'boosted' ? 1 : 0;
+  const initialValue = `${spec.prefix ?? ''}${formatTrioScaledNumber(
+    spec.baseValue,
+    progress,
+    multiplier
+  )}${spec.suffix ?? ''}`;
+  const current = spec.baseValue * (1 + (multiplier - 1) * progress);
+  const initialAfter =
+    spec.afterBoosted && Math.round(current) >= 2 ? spec.afterBoosted : spec.after;
+  const hasSecond = spec.secondBaseValue !== undefined;
+  const initialSecondValue = hasSecond
+    ? `${spec.secondPrefix ?? ''}${formatTrioScaledNumber(
+        spec.secondBaseValue!,
+        progress,
+        multiplier
+      )}${spec.secondSuffix ?? ''}`
+    : '';
+  const currentSecond = hasSecond
+    ? spec.secondBaseValue! * (1 + (multiplier - 1) * progress)
+    : 0;
+  const initialSecondAfter =
+    hasSecond && spec.secondAfterBoosted && Math.round(currentSecond) >= 2
+      ? spec.secondAfterBoosted
+      : (spec.secondAfter ?? '');
+  const isGlowing = trioPhase === 'animating';
+  const spanClass = `underline decoration-2 underline-offset-2 transition-colors duration-250 ${
+    isGlowing
+      ? 'font-extrabold text-yellow-200 decoration-yellow-300'
+      : 'font-bold text-slate-50 decoration-amber-300/90'
+  }`;
+
+  return (
+    <>
+      {spec.before}
+      <span ref={valueRef} className={spanClass}>
+        {initialValue}
+      </span>
+      <span ref={afterRef}>{initialAfter}</span>
+      {hasSecond && (
+        <>
+          <span ref={secondValueRef} className={spanClass}>
+            {initialSecondValue}
+          </span>
+          <span ref={secondAfterRef}>{initialSecondAfter}</span>
+        </>
+      )}
+    </>
+  );
+}
+
 function renderCardDescription(
   card: CardDefinition,
   isTrioCard: boolean,
-  trioPhase: TrioPhase,
-  trioProgress: number
+  trioPhase: TrioPhase
 ) {
   const spec = TRIO_DESCRIPTION_SPECS[card.id];
   if (!isTrioCard || !spec || trioPhase === 'idle') {
     return card.description;
   }
 
-  const formatted = formatTrioScaledNumber(spec.baseValue, trioProgress);
-  const isGlowing = trioPhase === 'animating';
-
   return (
-    <>
-      {spec.before}
-      <span
-        className={`underline decoration-2 underline-offset-2 transition-colors duration-300 ${
-          isGlowing
-            ? 'font-extrabold text-yellow-200 decoration-yellow-300'
-            : 'font-bold text-slate-50 decoration-amber-300/90'
-        }`}
-      >
-        {spec.prefix ?? ''}
-        {formatted}
-        {spec.suffix ?? ''}
-      </span>
-      {spec.after}
-    </>
+    <TrioAnimatedDescription
+      spec={spec}
+      multiplier={getTrioPowerMultiplier(card)}
+      trioPhase={trioPhase}
+    />
   );
 }
 
@@ -236,11 +384,10 @@ interface UpgradeCardItemProps {
   hasFicha: boolean;
   isTrioCard: boolean;
   trioPhase: TrioPhase;
-  trioProgress: number;
   onSelect: (card: CardDefinition) => void;
 }
 
-function UpgradeCardItem({
+const UpgradeCardItem = memo(function UpgradeCardItem({
   card,
   index,
   hasManyCards,
@@ -252,7 +399,6 @@ function UpgradeCardItem({
   hasFicha,
   isTrioCard,
   trioPhase,
-  trioProgress,
   onSelect,
 }: UpgradeCardItemProps) {
   const style = RARITY_STYLES[card.rarity];
@@ -277,11 +423,11 @@ function UpgradeCardItem({
     >
       <div
         className={
-          isFlipped && !closing
+          isFlipped && !closing && !isTrioGlow
             ? 'animate-card-gentle-sway hover:[animation-play-state:paused]'
             : ''
         }
-        style={isFlipped ? { animationDelay: `${index * 0.42}s` } : undefined}
+        style={isFlipped && !isTrioGlow ? { animationDelay: `${index * 0.42}s` } : undefined}
       >
         <div className={isTrioGlow ? 'animate-card-trio-pulse' : ''}>
           <button
@@ -306,18 +452,16 @@ function UpgradeCardItem({
             >
               {/* FRONT FACE (Revealed Card) */}
               <div
-                className={`card-backface-hidden absolute inset-0 flex flex-col rounded-xl border-2 transition-[border-color,box-shadow] duration-300 ${
-                  isTrioGlow
-                    ? 'border-yellow-300 shadow-[0_0_42px_rgba(250,204,21,0.8)]'
-                    : unlocksFichaNow
-                      ? 'border-amber-400 hover:border-amber-300'
-                      : style.border
-                } ${style.bg} ${!isTrioGlow ? style.hoverShadow : ''} overflow-hidden`}
+                className={`card-backface-hidden absolute inset-0 flex flex-col rounded-xl border-2 transition-colors duration-200 ${
+                  unlocksFichaNow
+                    ? 'border-amber-400 hover:border-amber-300'
+                    : style.border
+                } ${style.bg} ${style.hoverShadow} overflow-hidden`}
               >
-                {/* Trio transient yellow flash glow overlay (fades out right after pulse) */}
+                {/* Trio transient yellow flash glow + border overlay (opacity-only GPU fade) */}
                 <div
                   aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 rounded-[10px] bg-gradient-to-b from-yellow-300/28 via-amber-400/14 to-yellow-300/24 transition-opacity duration-300 ${
+                  className={`pointer-events-none absolute inset-0 z-20 rounded-[10px] ring-2 ring-inset ring-yellow-300 bg-gradient-to-b from-yellow-300/28 via-amber-400/14 to-yellow-300/24 transition-opacity duration-250 ${
                     isTrioGlow ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
@@ -330,7 +474,7 @@ function UpgradeCardItem({
                 />
 
                 <div
-                  className={`h-1.5 w-full transition-colors duration-300 ${
+                  className={`h-1.5 w-full transition-colors duration-200 ${
                     isTrioGlow
                       ? 'bg-yellow-300'
                       : unlocksFichaNow
@@ -361,12 +505,7 @@ function UpgradeCardItem({
                     {card.name}
                   </h3>
                   <p className="text-sm text-slate-300 leading-relaxed flex-1">
-                    {renderCardDescription(
-                      card,
-                      isTrioCard,
-                      trioPhase,
-                      trioProgress
-                    )}
+                    {renderCardDescription(card, isTrioCard, trioPhase)}
                   </p>
 
                   {ficha && (
@@ -415,10 +554,37 @@ function UpgradeCardItem({
       </div>
     </div>
   );
-}
+});
+
+const SHOOTING_STAR_MODAL_META: Record<
+  ShootingStarVariant,
+  { textClass: string; badge: string; heading: string }
+> = {
+  red: {
+    textClass: 'text-rose-400',
+    badge: 'Estrela Cadente Vermelha',
+    heading: 'Escolha um upgrade lendário de vida',
+  },
+  blue: {
+    textClass: 'text-sky-400',
+    badge: 'Estrela Cadente Azul',
+    heading: 'Escolha um upgrade lendário de sorte',
+  },
+  green: {
+    textClass: 'text-emerald-400',
+    badge: 'Estrela Cadente Verde',
+    heading: 'Escolha um upgrade lendário passivo',
+  },
+  yellow: {
+    textClass: 'text-yellow-300',
+    badge: 'Estrela Cadente Amarela',
+    heading: 'Escolha um upgrade lendário aleatório',
+  },
+};
 
 export function UpgradeCardModal({
   mode = 'level_up',
+  shootingStarVariant = 'yellow',
   level,
   hp,
   maxHp,
@@ -437,7 +603,6 @@ export function UpgradeCardModal({
   const [controlsVisible, setControlsVisible] = useState(false);
   const [revealSeed, setRevealSeed] = useState(0);
   const [trioPhase, setTrioPhase] = useState<TrioPhase>('idle');
-  const [trioProgress, setTrioProgress] = useState(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const isFree = rerollCost === 0;
@@ -471,7 +636,6 @@ export function UpgradeCardModal({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     setTrioPhase('idle');
-    setTrioProgress(0);
 
     if (prefersReducedMotion) {
       setDealtCount(cards.length);
@@ -515,7 +679,7 @@ export function UpgradeCardModal({
   }, [cardsKey, revealSeed]);
 
   // Trio sequence: 0.5s after cards are revealed, pulse 3 matching cards with yellow glow,
-  // count up numbers +50% with sound effects, then fade yellow glow while keeping underlined values.
+  // drive count-up ticks via DOM-only children (0 parent re-renders), then finalize.
   useEffect(() => {
     if (!controlsVisible || trioCardIds.size < 3) return;
 
@@ -525,52 +689,38 @@ export function UpgradeCardModal({
 
     if (prefersReducedMotion) {
       setTrioPhase('boosted');
-      setTrioProgress(1);
       return;
     }
 
-    let rafId = 0;
+    let tickIntervalId = 0;
     let finishTimer = 0;
     const startTimer = window.setTimeout(() => {
       setTrioPhase('animating');
-      setTrioProgress(0);
       soundEngine.playTrioActivate();
 
       const countDuration = 680;
       const startTime = performance.now();
-      let lastTickAt = 0;
-
-      const step = (now: number) => {
-        const elapsed = now - startTime;
-        const raw = Math.min(1, elapsed / countDuration);
+      tickIntervalId = window.setInterval(() => {
+        const raw = Math.min(1, (performance.now() - startTime) / countDuration);
+        if (raw >= 1) {
+          window.clearInterval(tickIntervalId);
+          return;
+        }
         const eased = 1 - Math.pow(1 - raw, 2);
-        setTrioProgress(eased);
-
-        if (raw < 1 && now - lastTickAt >= 72) {
-          lastTickAt = now;
-          soundEngine.playCountTick(eased);
-        }
-
-        if (raw < 1) {
-          rafId = requestAnimationFrame(step);
-        } else {
-          setTrioProgress(1);
-        }
-      };
-
-      rafId = requestAnimationFrame(step);
+        soundEngine.playCountTick(eased);
+      }, 72);
 
       finishTimer = window.setTimeout(() => {
-        setTrioProgress(1);
+        window.clearInterval(tickIntervalId);
         setTrioPhase('boosted');
         soundEngine.playTrioFinish();
-      }, 780);
+      }, 760);
     }, 500);
 
     return () => {
       window.clearTimeout(startTimer);
       window.clearTimeout(finishTimer);
-      cancelAnimationFrame(rafId);
+      window.clearInterval(tickIntervalId);
     };
   }, [controlsVisible, trioCardIds, cardsKey, revealSeed]);
 
@@ -578,7 +728,9 @@ export function UpgradeCardModal({
     (card: CardDefinition) => {
       if (!controlsVisible || closing) return;
       setClosing(true);
-      const powerMultiplier = trioCardIds.has(card.id) ? 1.5 : 1;
+      const powerMultiplier = trioCardIds.has(card.id)
+        ? getTrioPowerMultiplier(card)
+        : 1;
       window.setTimeout(() => {
         onSelect(card, powerMultiplier);
       }, 145);
@@ -592,7 +744,6 @@ export function UpgradeCardModal({
     setDealtCount(0);
     setFlippedCount(0);
     setTrioPhase('idle');
-    setTrioProgress(0);
     setRevealSeed((prev) => prev + 1);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTo({ left: 0, behavior: 'smooth' });
@@ -624,7 +775,7 @@ export function UpgradeCardModal({
 
   return (
     <div
-      className={`fixed inset-0 z-30 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4 overflow-y-auto transition-all duration-220 ease-out ${
+      className={`fixed inset-0 z-30 flex items-center justify-center bg-slate-950/88 p-4 overflow-y-auto transition-all duration-220 ease-out ${
         closing
           ? 'opacity-0 scale-[0.97] pointer-events-none'
           : modalVisible
@@ -691,13 +842,15 @@ export function UpgradeCardModal({
         <div className="text-center mb-6">
           <div
             className={`text-xs font-medium tracking-wide mb-1 flex items-center justify-center gap-2 ${
-              mode === 'shooting_star' ? 'text-yellow-300' : 'text-sky-400'
+              mode === 'shooting_star'
+                ? SHOOTING_STAR_MODAL_META[shootingStarVariant].textClass
+                : 'text-sky-400'
             }`}
           >
             {mode === 'shooting_star' ? (
               <>
                 <Sparkles className="w-4 h-4" />
-                <span>Estrela Cadente Interceptada</span>
+                <span>{SHOOTING_STAR_MODAL_META[shootingStarVariant].badge}</span>
               </>
             ) : (
               <>
@@ -715,7 +868,7 @@ export function UpgradeCardModal({
             }`}
           >
             {mode === 'shooting_star'
-              ? 'Escolha um upgrade lendário passivo'
+              ? SHOOTING_STAR_MODAL_META[shootingStarVariant].heading
               : 'Escolha uma carta de melhoria'}
           </h2>
         </div>
@@ -756,7 +909,6 @@ export function UpgradeCardModal({
                 hasFicha={Boolean(acquiredFichas[card.id])}
                 isTrioCard={trioCardIds.has(card.id)}
                 trioPhase={trioPhase}
-                trioProgress={trioProgress}
                 onSelect={handleConfirmCard}
               />
             ))}

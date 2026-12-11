@@ -60,25 +60,21 @@
 @keyframes cardTrioPulse {
   0% {
     transform: scale(1);
-    filter: drop-shadow(0 0 0px rgba(250, 204, 21, 0));
   }
   32% {
-    transform: scale(1.085);
-    filter: drop-shadow(0 0 26px rgba(250, 204, 21, 0.85));
+    transform: scale(1.075);
   }
   68% {
-    transform: scale(1.03);
-    filter: drop-shadow(0 0 20px rgba(253, 224, 71, 0.65));
+    transform: scale(1.025);
   }
   100% {
     transform: scale(1);
-    filter: drop-shadow(0 0 0px rgba(250, 204, 21, 0));
   }
 }
 
 .animate-card-trio-pulse {
-  animation: cardTrioPulse 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  will-change: transform, filter;
+  animation: cardTrioPulse 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
 }
 
 @keyframes fichaDropSpin3D {
@@ -200,42 +196,27 @@
   }
 }
 
-/* Codex CRT Glitch Animations */
+/* Codex CRT Glitch Animations (GPU transform + opacity only) */
 @keyframes codexGlitchIn {
   0% {
     opacity: 0;
-    transform: scale(1.03, 0.08) skewX(14deg) translateX(-18px);
-    filter: brightness(2) contrast(1.6) hue-rotate(45deg);
-    clip-path: inset(40% 0 40% 0);
+    transform: scale(1.03, 0.22) skewX(8deg) translateX(-14px);
   }
-  20% {
-    opacity: 0.9;
-    transform: scale(1.01, 0.72) skewX(-6deg) translateX(12px);
-    filter: brightness(1.5) contrast(1.35) hue-rotate(-35deg);
-    clip-path: inset(12% 0 18% 0);
+  28% {
+    opacity: 0.92;
+    transform: scale(1.01, 0.88) skewX(-3.5deg) translateX(8px);
   }
-  42% {
+  58% {
     opacity: 1;
-    transform: scale(0.995, 1.02) skewX(3deg) translateX(-7px);
-    filter: brightness(1.25) contrast(1.2) hue-rotate(18deg);
-    clip-path: inset(4% 0 6% 0);
-  }
-  65% {
-    opacity: 1;
-    transform: translateX(4px) skewX(-1.5deg);
-    filter: brightness(1.12) contrast(1.08);
-    clip-path: inset(0 0 0 0);
+    transform: scale(0.996, 1.012) skewX(1.6deg) translateX(-4px);
   }
   82% {
     opacity: 1;
-    transform: translateX(-2px) skewX(0.6deg);
-    filter: brightness(1.04);
+    transform: translateX(2px) skewX(-0.6deg);
   }
   100% {
     opacity: 1;
     transform: translateX(0) skewX(0deg) scale(1);
-    filter: none;
-    clip-path: inset(0 0 0 0);
   }
 }
 
@@ -243,45 +224,37 @@
   0% {
     opacity: 1;
     transform: translateX(0) skewX(0deg) scale(1);
-    filter: none;
   }
-  30% {
-    opacity: 0.92;
-    transform: translateX(-10px) skewX(-4deg) scale(1.01, 0.96);
-    filter: brightness(1.4) hue-rotate(-30deg);
+  35% {
+    opacity: 0.85;
+    transform: translateX(-8px) skewX(-3deg) scale(1.01, 0.94);
   }
-  65% {
-    opacity: 0.65;
-    transform: translateX(14px) skewX(10deg) scale(1.04, 0.28);
-    filter: brightness(1.8) contrast(1.5) hue-rotate(40deg);
+  70% {
+    opacity: 0.45;
+    transform: translateX(12px) skewX(7deg) scale(1.03, 0.38);
   }
   100% {
     opacity: 0;
-    transform: translateX(-22px) skewX(-18deg) scale(1.08, 0.04);
-    filter: brightness(2.2);
+    transform: translateX(-16px) skewX(-10deg) scale(1.04, 0.1);
   }
 }
 
 @keyframes codexViewGlitchSwap {
   0% {
-    opacity: 0.35;
-    transform: translateX(-10px) skewX(-3.5deg);
-    filter: brightness(1.45) contrast(1.25) hue-rotate(28deg);
+    opacity: 0.45;
+    transform: translateX(-8px) skewX(-2.5deg);
   }
-  32% {
-    opacity: 0.85;
-    transform: translateX(7px) skewX(2deg);
-    filter: brightness(1.2) hue-rotate(-20deg);
+  38% {
+    opacity: 0.9;
+    transform: translateX(5px) skewX(1.4deg);
   }
-  62% {
-    opacity: 0.96;
-    transform: translateX(-3px) skewX(-0.8deg);
-    filter: brightness(1.06);
+  70% {
+    opacity: 0.98;
+    transform: translateX(-2px) skewX(-0.5deg);
   }
   100% {
     opacity: 1;
     transform: translateX(0) skewX(0deg);
-    filter: none;
   }
 }
 
@@ -301,43 +274,47 @@
 }
 
 .animate-screen-backdrop-in {
-  animation: screenBackdropIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: screenBackdropIn 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-screen-backdrop-out {
-  animation: screenBackdropOut 210ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: screenBackdropOut 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .animate-screen-panel-in [role="dialog"] > * {
-  animation: screenPanelIn 250ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: screenPanelIn 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-screen-panel-out [role="dialog"] > * {
-  animation: screenPanelOut 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: screenPanelOut 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .animate-title-in {
-  animation: titleScreenIn 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: titleScreenIn 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-title-out {
-  animation: titleScreenOut 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: titleScreenOut 210ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .animate-codex-glitch-in [role="dialog"] > * {
-  animation: codexGlitchIn 340ms steps(10, end) forwards;
+  animation: codexGlitchIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
 }
 
 .animate-codex-glitch-out [role="dialog"] > * {
-  animation: codexGlitchOut 240ms steps(8, end) forwards;
+  animation: codexGlitchOut 190ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  will-change: transform, opacity;
 }
 
 .animate-codex-view-glitch {
-  animation: codexViewGlitchSwap 220ms steps(6, end) forwards;
+  animation: codexViewGlitchSwap 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
 }
 
 .animate-codex-scan-sweep {
-  animation: codexScanBarSweep 320ms linear forwards;
+  animation: codexScanBarSweep 280ms linear forwards;
+  will-change: transform, opacity;
 }
 
 @keyframes tabContentIn {
@@ -379,6 +356,89 @@
   will-change: opacity, transform;
 }
 
+@keyframes timelineNodeEnter {
+  0% {
+    opacity: 0;
+    transform: translateX(14px) scale(0.45);
+  }
+  68% {
+    opacity: 1;
+    transform: translateX(-1px) scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes timelineNodeExit {
+  0% {
+    opacity: 0.6;
+    transform: translateX(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-20px) scale(0.32);
+  }
+}
+
+@keyframes timelineCenterArrive {
+  0% {
+    transform: scale(0.82);
+  }
+  50% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes timelineCenterPulse {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.15);
+  }
+}
+
+@keyframes timelineTrackSweep {
+  0% {
+    opacity: 0;
+    transform: translateX(70%) scaleX(0.5);
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-70%) scaleX(1.05);
+  }
+}
+
+.animate-timeline-node-enter {
+  animation: timelineNodeEnter 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-timeline-node-exit {
+  animation: timelineNodeExit 360ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.animate-timeline-center-arrive {
+  animation: timelineCenterArrive 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-timeline-center-pulse {
+  animation: timelineCenterPulse 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-timeline-track-sweep {
+  animation: timelineTrackSweep 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-card-sway,
   .animate-card-gentle-sway,
@@ -396,7 +456,12 @@
   .animate-codex-view-glitch,
   .animate-codex-scan-sweep,
   .animate-tab-in,
-  .animate-achievement-toast {
+  .animate-achievement-toast,
+  .animate-timeline-node-enter,
+  .animate-timeline-node-exit,
+  .animate-timeline-center-arrive,
+  .animate-timeline-center-pulse,
+  .animate-timeline-track-sweep {
     animation: none;
   }
 }

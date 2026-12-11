@@ -4,6 +4,7 @@ import {
   Bomb,
   Bot,
   ChevronsUp,
+  CloudLightning,
   Coins,
   Compass,
   Crosshair,
@@ -81,5 +82,7 @@ export function CardIcon({ icon, className = 'w-7 h-7' }: CardIconProps) {
       return <Award className={className} />;
     case 'coins':
       return <Coins className={className} />;
+    case 'cloud-lightning':
+      return <CloudLightning className={className} />;
   }
 }

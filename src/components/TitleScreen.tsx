@@ -91,6 +91,7 @@ export function TitleScreen({
           <button
             type="button"
             onClick={onOpenCodex}
+            data-codex-trigger="true"
             aria-label="Dados"
             title="Dados"
             className="w-12 h-12 rounded-xl bg-slate-950/85 hover:bg-slate-900 border border-purple-400/50 hover:border-purple-300 text-purple-300 flex items-center justify-center backdrop-blur-md transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"

@@ -7,10 +7,14 @@ import {
   Database,
   Layers,
   Orbit,
+  Sparkles,
   X,
 } from 'lucide-react';
+import { soundEngine } from '../game/audio';
 import {
   CARD_BESTIARY_ENTRIES,
+  CodexEventId,
+  EVENT_BESTIARY_ENTRIES,
   METEOR_BESTIARY_ENTRIES,
   SpecimenId,
 } from '../game/bestiary';
@@ -19,7 +23,10 @@ import {
   ALL_FICHAS,
   getRequiredCardsForFicha,
 } from '../game/fichas';
-import { renderBestiarySpecimen } from '../game/renderer';
+import {
+  renderBestiarySpecimen,
+  renderEventBestiaryPreview,
+} from '../game/renderer';
 import { CardRarity } from '../game/types';
 import { CardIcon } from './CardIcon';
 import { CardShaderOverlay, useCardTiltShader } from './CardShaderOverlay';
@@ -29,10 +36,11 @@ interface CodexModalProps {
   onClose: () => void;
 }
 
-type CodexView = 'hub' | 'cards' | 'fichas' | 'meteors';
+type CodexView = 'hub' | 'cards' | 'fichas' | 'meteors' | 'events';
 type CardFilter = 'all' | CardRarity;
 type FichaFilter = 'all' | 'comum' | 'rara' | 'epica';
 type MeteorFilter = 'all' | 'Meteoro' | 'Chefe';
+type EventFilter = 'all' | 'Evento de Onda' | 'Estrela Cadente';
 
 const CARD_RARITY_THEME: Record<
   CardRarity,
@@ -130,6 +138,57 @@ function SpecimenPreviewCanvas({ specimenId }: { specimenId: SpecimenId }) {
   );
 }
 
+function EventPreviewCanvas({ eventId }: { eventId: CodexEventId }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let rafId = 0;
+    const start = performance.now();
+
+    const drawFrame = (now: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(220, Math.floor(rect.width));
+      const height = Math.max(180, Math.floor(rect.height));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      if (
+        canvas.width !== Math.floor(width * dpr) ||
+        canvas.height !== Math.floor(height * dpr)
+      ) {
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const elapsed = prefersReducedMotion ? 0.5 : (now - start) / 1000;
+      renderEventBestiaryPreview(ctx, width, height, eventId, elapsed);
+
+      if (!prefersReducedMotion) {
+        rafId = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    rafId = requestAnimationFrame(drawFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, [eventId]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="w-full h-56 sm:h-64 block rounded-lg border border-purple-500/40 bg-[#06020e]"
+    />
+  );
+}
+
 export function CodexModal({ onClose }: CodexModalProps) {
   const [view, setView] = useState<CodexView>('hub');
   const [glitchTick, setGlitchTick] = useState(1);
@@ -145,14 +204,30 @@ export function CodexModal({ onClose }: CodexModalProps) {
   const [selectedMeteorId, setSelectedMeteorId] = useState<SpecimenId>(
     METEOR_BESTIARY_ENTRIES[0].id
   );
+  const [eventFilter, setEventFilter] = useState<EventFilter>('all');
+  const [selectedEventId, setSelectedEventId] = useState<CodexEventId>(
+    EVENT_BESTIARY_ENTRIES[0].id
+  );
+
+  const codexSoundHandledRef = useRef(false);
 
   const triggerViewGlitch = () => {
     setGlitchTick((prev) => prev + 1);
   };
 
   const navigateView = (nextView: CodexView) => {
+    codexSoundHandledRef.current = true;
+    soundEngine.unlock();
+    soundEngine.playCodexGlitchNav();
     setView(nextView);
     triggerViewGlitch();
+  };
+
+  const handleCloseCodex = () => {
+    codexSoundHandledRef.current = true;
+    soundEngine.unlock();
+    soundEngine.playCodexClose();
+    onClose();
   };
 
   const filteredCards = useMemo(() => {
@@ -224,6 +299,31 @@ export function CodexModal({ onClose }: CodexModalProps) {
     setSelectedMeteorId(filteredMeteors[nextIdx].id);
   };
 
+  const filteredEvents = useMemo(() => {
+    if (eventFilter === 'all') return EVENT_BESTIARY_ENTRIES;
+    return EVENT_BESTIARY_ENTRIES.filter(
+      (entry) => entry.classification === eventFilter
+    );
+  }, [eventFilter]);
+
+  const activeEventEntry = useMemo(() => {
+    return (
+      filteredEvents.find((entry) => entry.id === selectedEventId) ??
+      filteredEvents[0] ??
+      EVENT_BESTIARY_ENTRIES[0]
+    );
+  }, [filteredEvents, selectedEventId]);
+
+  const stepEvent = (delta: number) => {
+    const idx = filteredEvents.findIndex(
+      (entry) => entry.id === activeEventEntry.id
+    );
+    if (idx === -1 || filteredEvents.length === 0) return;
+    const nextIdx =
+      (idx + delta + filteredEvents.length) % filteredEvents.length;
+    setSelectedEventId(filteredEvents[nextIdx].id);
+  };
+
   const cardTheme = CARD_RARITY_THEME[activeCardEntry.card.rarity];
   const codexCardTilt = useCardTiltShader(
     activeCardEntry.card.rarity,
@@ -232,15 +332,26 @@ export function CodexModal({ onClose }: CodexModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-6"
+      data-codex-root="true"
+      onClickCapture={() => {
+        codexSoundHandledRef.current = false;
+      }}
+      onClick={() => {
+        if (!codexSoundHandledRef.current) {
+          soundEngine.unlock();
+          soundEngine.playCodexClick();
+        }
+        codexSoundHandledRef.current = false;
+      }}
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/90 p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="codex-title"
     >
       {/* Outer CRT Hardware Bezel */}
-      <div className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-2xl bg-[#11081f] border-2 border-purple-500/45 p-2.5 sm:p-4 shadow-[0_0_65px_rgba(147,51,234,0.3)]">
+      <div className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-2xl bg-[#11081f] border-2 border-purple-500/45 p-2.5 sm:p-4 shadow-2xl shadow-purple-950/60">
         {/* Inner CRT Phosphor Screen */}
-        <div className="relative flex-1 min-h-0 flex flex-col rounded-xl bg-[#070210] border border-purple-400/35 overflow-hidden shadow-[inset_0_0_48px_rgba(147,51,234,0.2)]">
+        <div className="relative flex-1 min-h-0 flex flex-col rounded-xl bg-[#070210] border border-purple-400/35 overflow-hidden">
           {/* Subtle CRT Scanline + Vignette Overlay */}
           <div
             className="pointer-events-none absolute inset-0 z-20 crt-purple-scanlines opacity-75"
@@ -252,7 +363,7 @@ export function CodexModal({ onClose }: CodexModalProps) {
             aria-hidden="true"
           />
           <div
-            className="pointer-events-none absolute inset-0 z-20 shadow-[inset_0_0_70px_rgba(3,1,8,0.85)]"
+            className="pointer-events-none absolute inset-0 z-20 bg-[radial-gradient(circle_at_center,transparent_58%,rgba(3,1,8,0.68)_100%)]"
             aria-hidden="true"
           />
 
@@ -274,8 +385,7 @@ export function CodexModal({ onClose }: CodexModalProps) {
                 <Database className="w-5 h-5 text-purple-300 shrink-0" />
                 <h2
                   id="codex-title"
-                  key={`title-${glitchTick}`}
-                  className="font-mono-tabular text-base sm:text-lg font-bold text-purple-100 tracking-wide truncate drop-shadow-[0_0_10px_rgba(192,132,252,0.45)] animate-codex-view-glitch"
+                  className="font-mono-tabular text-base sm:text-lg font-bold text-purple-100 tracking-wide truncate"
                 >
                   {view === 'hub'
                     ? 'Banco de Dados Orbital'
@@ -283,14 +393,16 @@ export function CodexModal({ onClose }: CodexModalProps) {
                       ? 'Arquivo de Cartas'
                       : view === 'fichas'
                         ? 'Arquivo de Fichas'
-                        : 'Bestiário de Meteoros'}
+                        : view === 'meteors'
+                          ? 'Bestiário de Meteoros'
+                          : 'Arquivo de Eventos'}
                 </h2>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCloseCodex}
               aria-label="Fechar Dados"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-950/60 hover:bg-purple-900/70 border border-purple-400/40 text-purple-200 text-xs font-mono-tabular font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
             >
@@ -305,93 +417,58 @@ export function CodexModal({ onClose }: CodexModalProps) {
             className="relative z-10 flex-1 min-h-0 overflow-y-auto p-5 sm:p-7 animate-codex-view-glitch"
           >
             {view === 'hub' && (
-              <div className="h-full flex flex-col justify-center py-4 sm:py-8">
-                <div className="text-center max-w-xl mx-auto mb-8">
-                  <p className="font-mono-tabular text-xs text-purple-300/80 tracking-wider mb-2">
-                    TERMINAL DE REGISTROS ESPACIAIS
-                  </p>
-                  <h3 className="font-display text-2xl sm:text-3xl font-bold text-purple-50 mb-2 drop-shadow-[0_0_12px_rgba(192,132,252,0.35)]">
-                    Selecione um módulo de consulta
-                  </h3>
-                  <p className="text-sm text-purple-200/80">
-                    Consulte todas as cartas de melhoria, as fichas desbloqueáveis por acúmulo e os meteoros e chefes registrados no sistema.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5 max-w-4xl mx-auto w-full">
+              <div className="h-full flex flex-col justify-center py-4 sm:py-6">
+                <div className="grid grid-cols-2 gap-4 sm:gap-5 max-w-[420px] sm:max-w-[460px] mx-auto w-full">
                   <button
                     type="button"
                     onClick={() => navigateView('cards')}
-                    className="group text-left rounded-xl bg-purple-950/35 hover:bg-purple-900/40 border border-purple-400/45 hover:border-purple-300 p-6 transition-all duration-150 hover:-translate-y-1 shadow-[0_0_24px_rgba(147,51,234,0.14)] hover:shadow-[0_0_32px_rgba(168,85,247,0.3)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
+                    className="group aspect-square rounded-2xl bg-purple-950/35 hover:bg-purple-900/45 border border-purple-400/45 hover:border-purple-300 p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 transition-all duration-150 hover:-translate-y-1 shadow-[0_0_24px_rgba(147,51,234,0.14)] hover:shadow-[0_0_32px_rgba(168,85,247,0.32)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
                   >
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="w-12 h-12 rounded-lg bg-purple-900/60 border border-purple-400/45 flex items-center justify-center text-purple-200 group-hover:scale-105 transition-transform">
-                        <Layers className="w-6 h-6" />
-                      </div>
-                      <span className="font-mono-tabular text-xs text-purple-300">
-                        {CARD_BESTIARY_ENTRIES.length} registros
-                      </span>
+                    <div className="w-14 h-14 rounded-2xl bg-purple-900/60 border border-purple-400/45 flex items-center justify-center text-purple-200 group-hover:scale-105 transition-transform">
+                      <Layers className="w-7 h-7" />
                     </div>
-                    <h4 className="font-display text-2xl font-bold text-purple-50 mb-2">
+                    <h4 className="font-display text-xl sm:text-2xl font-bold text-purple-50">
                       Cartas
                     </h4>
-                    <p className="text-sm text-purple-200/80 leading-relaxed mb-4">
-                      Visualize cada carta em movimento, sua raridade, efeitos detalhados de combate e regras de acúmulo.
-                    </p>
-                    <span className="inline-flex items-center gap-1 font-mono-tabular text-xs font-semibold text-purple-300 group-hover:text-purple-100">
-                      <span>Acessar catálogo</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => navigateView('fichas')}
-                    className="group text-left rounded-xl bg-purple-950/35 hover:bg-purple-900/40 border border-purple-400/45 hover:border-purple-300 p-6 transition-all duration-150 hover:-translate-y-1 shadow-[0_0_24px_rgba(147,51,234,0.14)] hover:shadow-[0_0_32px_rgba(168,85,247,0.3)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
+                    className="group aspect-square rounded-2xl bg-purple-950/35 hover:bg-purple-900/45 border border-purple-400/45 hover:border-purple-300 p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 transition-all duration-150 hover:-translate-y-1 shadow-[0_0_24px_rgba(147,51,234,0.14)] hover:shadow-[0_0_32px_rgba(168,85,247,0.32)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
                   >
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="w-12 h-12 rounded-lg bg-purple-900/60 border border-purple-400/45 flex items-center justify-center text-purple-200 group-hover:scale-105 transition-transform">
-                        <Award className="w-6 h-6" />
-                      </div>
-                      <span className="font-mono-tabular text-xs text-purple-300">
-                        {ALL_FICHAS.length} fichas
-                      </span>
+                    <div className="w-14 h-14 rounded-2xl bg-purple-900/60 border border-purple-400/45 flex items-center justify-center text-purple-200 group-hover:scale-105 transition-transform">
+                      <Award className="w-7 h-7" />
                     </div>
-                    <h4 className="font-display text-2xl font-bold text-purple-50 mb-2">
+                    <h4 className="font-display text-xl sm:text-2xl font-bold text-purple-50">
                       Fichas
                     </h4>
-                    <p className="text-sm text-purple-200/80 leading-relaxed mb-4">
-                      Inspecione todas as fichas liberadas ao pegar cartas iguais na partida (5 comuns, 4 raras ou 3 épicas).
-                    </p>
-                    <span className="inline-flex items-center gap-1 font-mono-tabular text-xs font-semibold text-purple-300 group-hover:text-purple-100">
-                      <span>Ver fichas</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => navigateView('meteors')}
-                    className="group text-left rounded-xl bg-purple-950/35 hover:bg-purple-900/40 border border-purple-400/45 hover:border-purple-300 p-6 transition-all duration-150 hover:-translate-y-1 shadow-[0_0_24px_rgba(147,51,234,0.14)] hover:shadow-[0_0_32px_rgba(168,85,247,0.3)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
+                    className="group aspect-square rounded-2xl bg-purple-950/35 hover:bg-purple-900/45 border border-purple-400/45 hover:border-purple-300 p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 transition-all duration-150 hover:-translate-y-1 shadow-[0_0_24px_rgba(147,51,234,0.14)] hover:shadow-[0_0_32px_rgba(168,85,247,0.32)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
                   >
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="w-12 h-12 rounded-lg bg-purple-900/60 border border-purple-400/45 flex items-center justify-center text-purple-200 group-hover:scale-105 transition-transform">
-                        <Orbit className="w-6 h-6" />
-                      </div>
-                      <span className="font-mono-tabular text-xs text-purple-300">
-                        {METEOR_BESTIARY_ENTRIES.length} espécimes
-                      </span>
+                    <div className="w-14 h-14 rounded-2xl bg-purple-900/60 border border-purple-400/45 flex items-center justify-center text-purple-200 group-hover:scale-105 transition-transform">
+                      <Orbit className="w-7 h-7" />
                     </div>
-                    <h4 className="font-display text-2xl font-bold text-purple-50 mb-2">
+                    <h4 className="font-display text-xl sm:text-2xl font-bold text-purple-50">
                       Meteoros
                     </h4>
-                    <p className="text-sm text-purple-200/80 leading-relaxed mb-4">
-                      Analise imagens animadas em tempo real, ondas de aparição, vida, dano, mecânicas e história de origem.
-                    </p>
-                    <span className="inline-flex items-center gap-1 font-mono-tabular text-xs font-semibold text-purple-300 group-hover:text-purple-100">
-                      <span>Abrir bestiário</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateView('events')}
+                    className="group aspect-square rounded-2xl bg-purple-950/35 hover:bg-purple-900/45 border border-purple-400/45 hover:border-purple-300 p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 transition-all duration-150 hover:-translate-y-1 shadow-[0_0_24px_rgba(147,51,234,0.14)] hover:shadow-[0_0_32px_rgba(168,85,247,0.32)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-300"
+                  >
+                    <div className="w-14 h-14 rounded-2xl bg-purple-900/60 border border-purple-400/45 flex items-center justify-center text-purple-200 group-hover:scale-105 transition-transform">
+                      <Sparkles className="w-7 h-7" />
+                    </div>
+                    <h4 className="font-display text-xl sm:text-2xl font-bold text-purple-50">
+                      Eventos
+                    </h4>
                   </button>
                 </div>
               </div>
@@ -977,13 +1054,196 @@ export function CodexModal({ onClose }: CodexModalProps) {
                     </p>
                   </div>
 
+                    {/* Lore Description */}
+                    <div className="pt-2 border-t border-purple-500/20">
+                      <div className="font-mono-tabular text-xs font-semibold text-purple-300 mb-1">
+                        Origem e Formação
+                      </div>
+                      <p className="text-sm text-purple-200/85 leading-relaxed">
+                        {activeMeteorEntry.loreDescription}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            {view === 'events' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left Column: Filter + Events Catalog List */}
+                <div className="lg:col-span-4 flex flex-col gap-3">
+                  <div
+                    className="flex items-center gap-1 p-1 rounded-lg bg-purple-950/50 border border-purple-500/35"
+                    role="tablist"
+                    aria-label="Filtrar eventos"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'Todos' },
+                        { id: 'Evento de Onda', label: 'Ondas' },
+                        { id: 'Estrela Cadente', label: 'Estrelas' },
+                      ] as const
+                    ).map((tab) => {
+                      const active = eventFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => {
+                            setEventFilter(tab.id);
+                            const first =
+                              tab.id === 'all'
+                                ? EVENT_BESTIARY_ENTRIES[0]
+                                : EVENT_BESTIARY_ENTRIES.find(
+                                    (ev) => ev.classification === tab.id
+                                  );
+                            if (first) setSelectedEventId(first.id);
+                          }}
+                          className={`flex-1 py-1.5 px-2 rounded-md font-mono-tabular text-xs font-semibold transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-purple-500/35 text-purple-50 border border-purple-300/50'
+                              : 'text-purple-300/75 hover:text-purple-100'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="max-h-[260px] lg:max-h-[470px] overflow-y-auto pr-1">
+                    <div key={eventFilter} className="space-y-1.5 animate-tab-in">
+                      {filteredEvents.map((ev) => {
+                        const isSelected = ev.id === activeEventEntry.id;
+                        return (
+                          <button
+                            key={ev.id}
+                            type="button"
+                            onClick={() => setSelectedEventId(ev.id)}
+                            className={`w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-purple-900/45 border-purple-300/70 text-purple-50'
+                                : 'bg-purple-950/25 border-purple-500/20 text-purple-200/85 hover:bg-purple-950/50 hover:border-purple-400/40'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span
+                                className="w-3 h-3 rounded-full shrink-0 border border-white/60"
+                                style={{
+                                  backgroundColor: ev.accentColor,
+                                  boxShadow: `0 0 8px ${ev.accentColor}88`,
+                                }}
+                              />
+                              <div className="min-w-0">
+                                <div className="font-semibold text-sm truncate">
+                                  {ev.name}
+                                </div>
+                                <div className="font-mono-tabular text-xs text-purple-300/85 mt-0.5 truncate">
+                                  {ev.classification}
+                                </div>
+                              </div>
+                            </div>
+                            <ChevronRight className="w-4 h-4 shrink-0 text-purple-300/75" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Column: Live Animated Event Preview + Details */}
+                <div className="lg:col-span-8 flex flex-col gap-4 rounded-xl bg-purple-950/25 border border-purple-500/35 p-4 sm:p-5">
+                  <div className="relative">
+                    <EventPreviewCanvas eventId={activeEventEntry.id} />
+
+                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+                      <button
+                        type="button"
+                        onClick={() => stepEvent(-1)}
+                        aria-label="Evento anterior"
+                        className="pointer-events-auto w-9 h-9 rounded-lg bg-purple-950/80 hover:bg-purple-900/85 border border-purple-400/40 text-purple-200 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepEvent(1)}
+                        aria-label="Próximo evento"
+                        className="pointer-events-auto w-9 h-9 rounded-lg bg-purple-950/80 hover:bg-purple-900/85 border border-purple-400/40 text-purple-200 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Header */}
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-purple-500/25 pb-2.5">
+                    <h3 className="font-display text-2xl font-bold text-purple-50">
+                      {activeEventEntry.name}
+                    </h3>
+                    <span className="font-mono-tabular text-xs font-semibold text-purple-300">
+                      {activeEventEntry.classification}
+                    </span>
+                  </div>
+
+                  {/* Vital Metrics */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="rounded-lg bg-[#080312] border border-purple-500/30 px-3.5 py-2.5">
+                      <div className="font-mono-tabular text-xs text-purple-300/80 mb-0.5">
+                        Aparição
+                      </div>
+                      <div className="font-mono-tabular text-xs sm:text-sm font-bold text-purple-100">
+                        {activeEventEntry.frequency}
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-[#080312] border border-purple-500/30 px-3.5 py-2.5">
+                      <div className="font-mono-tabular text-xs text-purple-300/80 mb-0.5">
+                        Formato
+                      </div>
+                      <div className="font-mono-tabular text-xs sm:text-sm font-bold text-purple-100">
+                        {activeEventEntry.durationOrFormat}
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg bg-[#080312] border border-purple-500/30 px-3.5 py-2.5">
+                      <div className="font-mono-tabular text-xs text-purple-300/80 mb-0.5">
+                        Efeito
+                      </div>
+                      <div className="font-mono-tabular text-xs sm:text-sm font-bold text-purple-100">
+                        {activeEventEntry.effectSummary}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Timeline Legend */}
+                  <div>
+                    <div className="font-mono-tabular text-xs font-semibold text-purple-300 mb-1">
+                      Indicador na Linha do Tempo
+                    </div>
+                    <p className="text-sm text-purple-100 leading-relaxed">
+                      {activeEventEntry.timelineHint}
+                    </p>
+                  </div>
+
+                  {/* Gameplay Description */}
+                  <div>
+                    <div className="font-mono-tabular text-xs font-semibold text-purple-300 mb-1">
+                      Comportamento e Regras
+                    </div>
+                    <p className="text-sm text-purple-100 leading-relaxed">
+                      {activeEventEntry.gameplayDescription}
+                    </p>
+                  </div>
+
                   {/* Lore Description */}
                   <div className="pt-2 border-t border-purple-500/20">
                     <div className="font-mono-tabular text-xs font-semibold text-purple-300 mb-1">
-                      Origem e Formação
+                      Registro Orbital
                     </div>
                     <p className="text-sm text-purple-200/85 leading-relaxed">
-                      {activeMeteorEntry.loreDescription}
+                      {activeEventEntry.loreDescription}
                     </p>
                   </div>
                 </div>

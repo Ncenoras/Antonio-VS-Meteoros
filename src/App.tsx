@@ -5,7 +5,8 @@ import { CodexModal } from './components/CodexModal';
 import { FichaUnlockModal } from './components/FichaUnlockModal';
 import { GameHUD } from './components/GameHUD';
 import { GameOverModal } from './components/GameOverModal';
-import { PauseModal } from './components/PauseModal';
+import { LoadingOverlay } from './components/LoadingOverlay';
+import { AttributesModal, PauseModal } from './components/PauseModal';
 import { ScreenTransition } from './components/ScreenTransition';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
@@ -37,6 +38,7 @@ import {
   GameState,
   HudSnapshot,
   RunSummary,
+  ShootingStarVariant,
 } from './game/types';
 
 export default function App() {
@@ -47,6 +49,8 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const settingsOpenRef = useRef<boolean>(false);
+  const [attributesOpen, setAttributesOpen] = useState<boolean>(false);
+  const attributesOpenRef = useRef<boolean>(false);
   const [achievementsOpen, setAchievementsOpen] = useState<boolean>(false);
   const achievementsOpenRef = useRef<boolean>(false);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
@@ -54,10 +58,18 @@ export default function App() {
   const [cardModalMode, setCardModalMode] = useState<'level_up' | 'shooting_star'>(
     'level_up'
   );
+  const [shootingStarVariant, setShootingStarVariant] =
+    useState<ShootingStarVariant>('yellow');
   const [unlockedFichaModal, setUnlockedFichaModal] =
     useState<FichaDefinition | null>(null);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
   const [fpsDisplay, setFpsDisplay] = useState<number>(60);
+  const [loadingMounted, setLoadingMounted] = useState<boolean>(false);
+  const [loadingVisible, setLoadingVisible] = useState<boolean>(false);
+  const loadingActiveRef = useRef<boolean>(false);
+  const loadingHoldingRef = useRef<boolean>(false);
+  const loadingTimersRef = useRef<number[]>([]);
+  const loadingRafRef = useRef<number>(0);
 
   const [coins, setCoins] = useState<number>(() => loadCoins());
   const [rerollCost, setRerollCost] = useState<number>(0);
@@ -89,6 +101,10 @@ export default function App() {
   useEffect(() => {
     settingsOpenRef.current = settingsOpen;
   }, [settingsOpen]);
+
+  useEffect(() => {
+    attributesOpenRef.current = attributesOpen;
+  }, [attributesOpen]);
 
   useEffect(() => {
     achievementsOpenRef.current = achievementsOpen;
@@ -131,7 +147,63 @@ export default function App() {
   const updateGameState = useCallback((next: GameState) => {
     gameStateRef.current = next;
     setGameState(next);
+    if (next !== 'PAUSED') {
+      setAttributesOpen(false);
+    }
   }, []);
+
+  const clearLoadingTimers = useCallback(() => {
+    loadingTimersRef.current.forEach((id) => window.clearTimeout(id));
+    loadingTimersRef.current = [];
+    if (loadingRafRef.current) {
+      cancelAnimationFrame(loadingRafRef.current);
+      loadingRafRef.current = 0;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearLoadingTimers();
+    };
+  }, [clearLoadingTimers]);
+
+  const navigateWithLoading = useCallback(
+    (onSwitchScreen: () => void) => {
+      if (loadingActiveRef.current) return;
+      clearLoadingTimers();
+      loadingActiveRef.current = true;
+      loadingHoldingRef.current = true;
+      setLoadingMounted(true);
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const fadeInDelay = prefersReducedMotion ? 16 : 155;
+      const holdDuration = prefersReducedMotion ? 50 : 210;
+      const fadeOutDuration = prefersReducedMotion ? 40 : 170;
+
+      loadingRafRef.current = requestAnimationFrame(() => {
+        setLoadingVisible(true);
+      });
+
+      const switchTimer = window.setTimeout(() => {
+        onSwitchScreen();
+        const revealTimer = window.setTimeout(() => {
+          loadingHoldingRef.current = false;
+          setLoadingVisible(false);
+          const unmountTimer = window.setTimeout(() => {
+            setLoadingMounted(false);
+            loadingActiveRef.current = false;
+          }, fadeOutDuration);
+          loadingTimersRef.current.push(unmountTimer);
+        }, holdDuration);
+        loadingTimersRef.current.push(revealTimer);
+      }, fadeInDelay);
+      loadingTimersRef.current.push(switchTimer);
+    },
+    [clearLoadingTimers]
+  );
 
   const handleSelectCard = useCallback(
     (card: CardDefinition, powerMultiplier = 1) => {
@@ -210,7 +282,7 @@ export default function App() {
       saveCoins(nextCoins);
     }
 
-    engine.rerollsUsed += 1;
+    engine.recordRerollUsed();
     setRerollCost(engine.getNextRerollCost());
     soundEngine.playReroll();
 
@@ -267,6 +339,29 @@ export default function App() {
     updateGameState('TITLE_MENU');
   }, [updateGameState]);
 
+  const handleStartRunWithLoading = useCallback(() => {
+    soundEngine.unlock();
+    navigateWithLoading(startNewRun);
+  }, [navigateWithLoading, startNewRun]);
+
+  const handleOpenShopWithLoading = useCallback(() => {
+    navigateWithLoading(() => updateGameState('SHOP'));
+  }, [navigateWithLoading, updateGameState]);
+
+  const handleOpenCodexWithLoading = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playCodexOpen();
+    navigateWithLoading(() => updateGameState('CODEX'));
+  }, [navigateWithLoading, updateGameState]);
+
+  const handleBackToMenuWithLoading = useCallback(() => {
+    navigateWithLoading(() => updateGameState('TITLE_MENU'));
+  }, [navigateWithLoading, updateGameState]);
+
+  const handleExitPauseToMenuWithLoading = useCallback(() => {
+    navigateWithLoading(handleExitToMenuFromPause);
+  }, [handleExitToMenuFromPause, navigateWithLoading]);
+
   const handleBuyUpgrade = useCallback(
     (upgrade: PermanentUpgradeDef) => {
       soundEngine.unlock();
@@ -293,7 +388,34 @@ export default function App() {
     [coins, enqueueUnlockedAchievements, permanentUpgrades]
   );
 
-  // Global UI button click sound
+  // Sync soundtrack version (menu / gameplay / boss) and ducking with current game state
+  const isBossIntroMusicSilence = Boolean(hud?.bossIntro);
+  const isBossFightMusicActive = Boolean(hud?.boss);
+  useEffect(() => {
+    if (
+      gameState === 'TITLE_MENU' ||
+      gameState === 'SHOP' ||
+      gameState === 'CODEX'
+    ) {
+      soundEngine.setMusicState('menu', false);
+      return;
+    }
+
+    if (gameState === 'GAME_OVER' || isBossIntroMusicSilence) {
+      soundEngine.setMusicState('none', false);
+      return;
+    }
+
+    const track = isBossFightMusicActive ? 'boss' : 'gameplay';
+    const ducked =
+      gameState === 'PAUSED' ||
+      gameState === 'LEVEL_UP' ||
+      gameState === 'FICHA_UNLOCK' ||
+      settingsOpen;
+    soundEngine.setMusicState(track, ducked);
+  }, [gameState, isBossIntroMusicSilence, isBossFightMusicActive, settingsOpen]);
+
+  // Global UI button click sound & initial audio unlock for menu music
   useEffect(() => {
     const handleGlobalButtonClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -301,13 +423,24 @@ export default function App() {
       const btn = target.closest('button:not(:disabled)');
       if (btn) {
         soundEngine.unlock();
-        soundEngine.playUiClick();
+        if (!btn.closest('[data-codex-trigger], [data-codex-root]')) {
+          soundEngine.playUiClick();
+        }
       }
     };
 
+    const handleFirstGestureUnlock = () => {
+      soundEngine.unlock();
+    };
+
     window.addEventListener('click', handleGlobalButtonClick, true);
-    return () =>
+    window.addEventListener('pointerdown', handleFirstGestureUnlock, true);
+    window.addEventListener('keydown', handleFirstGestureUnlock, true);
+    return () => {
       window.removeEventListener('click', handleGlobalButtonClick, true);
+      window.removeEventListener('pointerdown', handleFirstGestureUnlock, true);
+      window.removeEventListener('keydown', handleFirstGestureUnlock, true);
+    };
   }, []);
 
   // Initialize Engine, Canvas resize, and Main Loop (with Max FPS & FPS counter)
@@ -335,9 +468,10 @@ export default function App() {
       updateGameState('LEVEL_UP');
     };
 
-    engine.onShootingStarReward = () => {
+    engine.onShootingStarReward = (variant) => {
+      setShootingStarVariant(variant);
       setCardModalMode('shooting_star');
-      setCardChoices(rollSpecialCards());
+      setCardChoices(rollSpecialCards(variant));
       setHud(engine.getHudSnapshot());
       updateGameState('LEVEL_UP');
     };
@@ -402,7 +536,11 @@ export default function App() {
       }
 
       const currentState = gameStateRef.current;
-      if (currentState === 'PLAYING' && !settingsOpenRef.current) {
+      if (
+        currentState === 'PLAYING' &&
+        !settingsOpenRef.current &&
+        !loadingHoldingRef.current
+      ) {
         engine.update(dt);
         hudSyncAccum += dt;
         if (hudSyncAccum >= 0.05) {
@@ -439,10 +577,21 @@ export default function App() {
   // Keyboard & Mouse Controls
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (loadingActiveRef.current) {
+        return;
+      }
       if (settingsOpenRef.current) {
         if (e.code === 'Escape') {
           e.preventDefault();
           setSettingsOpen(false);
+        }
+        return;
+      }
+
+      if (attributesOpenRef.current) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setAttributesOpen(false);
         }
         return;
       }
@@ -475,7 +624,11 @@ export default function App() {
       } else if (state === 'SHOP' || state === 'CODEX') {
         if (e.code === 'Escape') {
           e.preventDefault();
-          updateGameState('TITLE_MENU');
+          if (state === 'CODEX') {
+            soundEngine.unlock();
+            soundEngine.playCodexClose();
+          }
+          handleBackToMenuWithLoading();
         }
       }
     };
@@ -506,7 +659,7 @@ export default function App() {
       window.removeEventListener('mouseup', handleWindowMouseUp);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [cardChoices, handleSelectCard, updateGameState]);
+  }, [cardChoices, handleBackToMenuWithLoading, handleSelectCard, updateGameState]);
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (gameStateRef.current !== 'PLAYING' || settingsOpenRef.current) return;
@@ -550,6 +703,12 @@ export default function App() {
     gameState !== 'CODEX' &&
     hud !== null;
 
+  const isPausedOverlayActive =
+    gameState === 'PAUSED' &&
+    hud !== null &&
+    !settingsOpen &&
+    !attributesOpen;
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#05060f]">
       <canvas
@@ -569,12 +728,13 @@ export default function App() {
         show={showGameplayHud}
         variant="fade"
         exitDurationMs={220}
-        zIndexClass="z-20"
+        zIndexClass={isPausedOverlayActive ? 'z-40' : 'z-20'}
         passThroughPointer
       >
         {hud && (
           <GameHUD
             hud={hud}
+            isPaused={isPausedOverlayActive}
             onPause={() =>
               updateGameState(gameState === 'PAUSED' ? 'PLAYING' : 'PAUSED')
             }
@@ -590,15 +750,15 @@ export default function App() {
         passThroughPointer
       >
         <TitleScreen
-          onPlay={startNewRun}
-          onOpenShop={() => updateGameState('SHOP')}
+          onPlay={handleStartRunWithLoading}
+          onOpenShop={handleOpenShopWithLoading}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenAchievements={() => {
             syncAchievementsFromSave(coins, permanentUpgrades);
             setAchievementState(loadAchievementState());
             setAchievementsOpen(true);
           }}
-          onOpenCodex={() => updateGameState('CODEX')}
+          onOpenCodex={handleOpenCodexWithLoading}
         />
       </ScreenTransition>
 
@@ -612,7 +772,7 @@ export default function App() {
           coins={coins}
           upgradeLevels={permanentUpgrades}
           onBuy={handleBuyUpgrade}
-          onBack={() => updateGameState('TITLE_MENU')}
+          onBack={handleBackToMenuWithLoading}
         />
       </ScreenTransition>
 
@@ -622,12 +782,13 @@ export default function App() {
         exitDurationMs={240}
         zIndexClass="z-40"
       >
-        <CodexModal onClose={() => updateGameState('TITLE_MENU')} />
+        <CodexModal onClose={handleBackToMenuWithLoading} />
       </ScreenTransition>
 
       {gameState === 'LEVEL_UP' && hud && (
         <UpgradeCardModal
           mode={cardModalMode}
+          shootingStarVariant={shootingStarVariant}
           level={hud.level}
           hp={hud.hp}
           maxHp={hud.maxHp}
@@ -649,7 +810,12 @@ export default function App() {
       )}
 
       <ScreenTransition
-        show={gameState === 'PAUSED' && hud !== null && !settingsOpen}
+        show={
+          gameState === 'PAUSED' &&
+          hud !== null &&
+          !settingsOpen &&
+          !attributesOpen
+        }
         variant="modal"
         exitDurationMs={200}
         zIndexClass="z-30"
@@ -658,13 +824,39 @@ export default function App() {
           <PauseModal
             wave={hud.wave}
             level={hud.level}
-            stats={hud.stats}
             acquiredCards={hud.acquiredCards}
             acquiredFichas={hud.acquiredFichas}
             onResume={() => updateGameState('PLAYING')}
-            onRestart={startNewRun}
+            onOpenAttributes={() => setAttributesOpen(true)}
+            onRestart={handleStartRunWithLoading}
             onOpenSettings={() => setSettingsOpen(true)}
-            onMainMenu={handleExitToMenuFromPause}
+            onMainMenu={handleExitPauseToMenuWithLoading}
+          />
+        )}
+      </ScreenTransition>
+
+      <ScreenTransition
+        show={
+          gameState === 'PAUSED' &&
+          hud !== null &&
+          !settingsOpen &&
+          attributesOpen
+        }
+        variant="modal"
+        exitDurationMs={200}
+        zIndexClass="z-40"
+      >
+        {hud && (
+          <AttributesModal
+            wave={hud.wave}
+            level={hud.level}
+            hp={hud.hp}
+            maxHp={hud.maxHp}
+            stats={hud.stats}
+            acquiredFichas={hud.acquiredFichas}
+            nextUpgradeRareBonus={hud.nextUpgradeRareBonus}
+            nextUpgradeEpicBonus={hud.nextUpgradeEpicBonus}
+            onClose={() => setAttributesOpen(false)}
           />
         )}
       </ScreenTransition>
@@ -678,8 +870,8 @@ export default function App() {
         {runSummary && (
           <GameOverModal
             summary={runSummary}
-            onPlayAgain={startNewRun}
-            onMainMenu={() => updateGameState('TITLE_MENU')}
+            onPlayAgain={handleStartRunWithLoading}
+            onMainMenu={handleBackToMenuWithLoading}
           />
         )}
       </ScreenTransition>
@@ -753,6 +945,8 @@ export default function App() {
           {fpsDisplay} FPS
         </div>
       )}
+
+      <LoadingOverlay mounted={loadingMounted} visible={loadingVisible} />
     </div>
   );
 }

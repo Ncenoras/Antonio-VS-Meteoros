@@ -1,11 +1,16 @@
+import { MusicDirector, MusicTrack } from './music';
 import { DEFAULT_SETTINGS, GameSettings } from './settings';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private settings: GameSettings = { ...DEFAULT_SETTINGS };
+  private music = new MusicDirector();
+  private musicTrack: MusicTrack | 'none' = 'none';
+  private musicDucked = false;
 
   public applySettings(next: GameSettings): void {
     this.settings = { ...next };
+    this.syncMusic();
   }
 
   private getSfxScale(): number {
@@ -16,6 +21,20 @@ class SoundEngine {
   private getUiScale(): number {
     if (this.settings.masterMuted || this.settings.uiMuted) return 0;
     return this.settings.masterVolume * this.settings.uiVolume;
+  }
+
+  private getMusicScale(): number {
+    if (this.settings.masterMuted || this.settings.musicMuted) return 0;
+    return this.settings.masterVolume * this.settings.musicVolume;
+  }
+
+  private syncMusic(): void {
+    this.music.sync(
+      this.ctx,
+      this.getMusicScale(),
+      this.musicTrack,
+      this.musicDucked
+    );
   }
 
   private ensureContext(): AudioContext | null {
@@ -30,13 +49,27 @@ class SoundEngine {
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      this.ctx
+        .resume()
+        .then(() => {
+          this.syncMusic();
+        })
+        .catch(() => {});
     }
     return this.ctx;
   }
 
   public unlock(): void {
-    this.ensureContext();
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'running') {
+      this.syncMusic();
+    }
+  }
+
+  public setMusicState(track: MusicTrack | 'none', ducked = false): void {
+    this.musicTrack = track;
+    this.musicDucked = ducked;
+    this.syncMusic();
   }
 
   public playUiClick(): void {
@@ -1457,6 +1490,340 @@ class SoundEngine {
       osc.start(t);
       osc.stop(t + 0.34);
     });
+  }
+
+  public playWaveEvent(
+    type: 'gravity_shift' | 'solar_storm' | 'meteor_rain' | 'sandstorm'
+  ): void {
+    if (type === 'sandstorm') {
+      this.playBarringerSandstorm();
+      return;
+    }
+    const scale = this.getSfxScale();
+    if (scale <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const freqs =
+      type === 'gravity_shift'
+        ? [329.63, 440, 659.25]
+        : type === 'solar_storm'
+          ? [523.25, 659.25, 783.99, 1046.5]
+          : [293.66, 392, 523.25];
+
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type === 'solar_storm' ? 'triangle' : 'sine';
+      const t = now + idx * 0.07;
+      osc.frequency.setValueAtTime(f, t);
+      if (type === 'gravity_shift') {
+        osc.frequency.exponentialRampToValueAtTime(f * 1.18, t + 0.28);
+      }
+      gain.gain.setValueAtTime(0.065 * scale, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.32);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.34);
+    });
+  }
+
+  public playBolidoBurst(): void {
+    const scale = this.getSfxScale();
+    if (scale <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Bright radiant light-flare chime + punchy air pop
+    [880, 1174.66, 1567.98].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      const t = now + idx * 0.015;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.65, t + 0.22);
+      gain.gain.setValueAtTime(0.095 * scale, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    });
+  }
+
+  public playAllendeRoar(): void {
+    const scale = this.getSfxScale();
+    if (scale <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Deep multi-piece chondrite resonance + eerie dissonant cluster chord
+    const tones = [92.5, 116.54, 146.83];
+    tones.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      const t = now + idx * 0.06;
+      const dur = 1.1;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.62, t + dur);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(480, t);
+      filter.frequency.exponentialRampToValueAtTime(160, t + dur);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime((0.12 - idx * 0.02) * scale, t + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.04);
+    });
+  }
+
+  public playAllendeShift(reuniting = false): void {
+    const scale = this.getSfxScale();
+    if (scale <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    if (reuniting) {
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.22);
+    } else {
+      osc.frequency.setValueAtTime(280, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.24);
+    }
+    gain.gain.setValueAtTime(0.11 * scale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  private playTechGlitchBurst(
+    ctx: AudioContext,
+    startTime: number,
+    duration: number,
+    centerFreq: number,
+    endFreq: number,
+    volume: number,
+    q = 2.8
+  ): void {
+    const sampleCount = Math.max(64, Math.floor(ctx.sampleRate * duration));
+    const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    // Quantized sample-and-hold noise steps for crisp digital/glitch texture
+    const stepLen = Math.max(2, Math.floor(ctx.sampleRate / 4800));
+    let held = 0;
+    for (let i = 0; i < sampleCount; i++) {
+      if (i % stepLen === 0) {
+        held = Math.random() * 2 - 1;
+      }
+      const env = Math.pow(1 - i / sampleCount, 1.35);
+      data[i] = held * env;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(centerFreq, startTime);
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.max(120, endFreq),
+      startTime + duration
+    );
+    filter.Q.setValueAtTime(q, startTime);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(volume, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.0008, startTime + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(startTime);
+  }
+
+  public playCodexOpen(): void {
+    const scale = this.getUiScale();
+    if (scale <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // 1. CRT power-on magnetic bloom sweep
+    const bloom = ctx.createOscillator();
+    const bloomGain = ctx.createGain();
+    bloom.type = 'triangle';
+    bloom.frequency.setValueAtTime(85, now);
+    bloom.frequency.exponentialRampToValueAtTime(340, now + 0.14);
+    bloomGain.gain.setValueAtTime(0.095 * scale, now);
+    bloomGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.17);
+    bloom.connect(bloomGain);
+    bloomGain.connect(ctx.destination);
+    bloom.start(now);
+    bloom.stop(now + 0.18);
+
+    // 2. Digital static glitch burst
+    this.playTechGlitchBurst(ctx, now, 0.12, 1300, 3400, 0.095 * scale, 2.6);
+
+    // 3. Rapid stepped data-packet chirps
+    const packets = [987.77, 1479.98, 783.99, 1975.53];
+    packets.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + idx * 0.028;
+      osc.type = idx % 2 === 0 ? 'square' : 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.032 * scale, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.032);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.036);
+    });
+
+    // 4. Clean terminal lock-in chime
+    const lock = ctx.createOscillator();
+    const lockGain = ctx.createGain();
+    lock.type = 'sine';
+    lock.frequency.setValueAtTime(1318.51, now + 0.11);
+    lockGain.gain.setValueAtTime(0.065 * scale, now + 0.11);
+    lockGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.28);
+    lock.connect(lockGain);
+    lockGain.connect(ctx.destination);
+    lock.start(now + 0.11);
+    lock.stop(now + 0.3);
+  }
+
+  public playCodexClose(): void {
+    const scale = this.getUiScale();
+    if (scale <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(760, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.14);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2200, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + 0.14);
+
+    gain.gain.setValueAtTime(0.065 * scale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+
+    this.playTechGlitchBurst(ctx, now, 0.06, 2200, 750, 0.075 * scale, 2.4);
+  }
+
+  public playCodexGlitchNav(): void {
+    const scale = this.getUiScale();
+    if (scale <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.playTechGlitchBurst(ctx, now, 0.075, 2600, 1150, 0.08 * scale, 3.0);
+
+    const hops = [1320, 660, 1760];
+    hops.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + idx * 0.02;
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.03 * scale, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.024);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.028);
+    });
+
+    const ping = ctx.createOscillator();
+    const pingGain = ctx.createGain();
+    ping.type = 'sine';
+    ping.frequency.setValueAtTime(1046.5, now + 0.045);
+    ping.frequency.exponentialRampToValueAtTime(1567.98, now + 0.11);
+    pingGain.gain.setValueAtTime(0.06 * scale, now + 0.045);
+    pingGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.13);
+    ping.connect(pingGain);
+    pingGain.connect(ctx.destination);
+    ping.start(now + 0.045);
+    ping.stop(now + 0.14);
+  }
+
+  public playCodexClick(): void {
+    const scale = this.getUiScale();
+    if (scale <= 0.001) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const pitchJitter = 0.94 + Math.random() * 0.12;
+
+    // Sharp cyber-blip chirp
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1180 * pitchJitter, now);
+    osc.frequency.exponentialRampToValueAtTime(1780 * pitchJitter, now + 0.028);
+    gain.gain.setValueAtTime(0.032 * scale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.036);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.04);
+
+    // Subtle sine overtone for crispness
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(1640 * pitchJitter, now + 0.01);
+    subGain.gain.setValueAtTime(0.05 * scale, now + 0.01);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now + 0.01);
+    sub.stop(now + 0.058);
+
+    // Tiny micro-glitch static grain
+    this.playTechGlitchBurst(
+      ctx,
+      now,
+      0.024,
+      3000 * pitchJitter,
+      1900,
+      0.055 * scale,
+      3.2
+    );
   }
 }
 

@@ -224,6 +224,15 @@ export function SettingsModal({
               />
 
               <VolumeControlRow
+                label="Volume da música"
+                description="Trilha sonora do menu, combate e batalhas contra chefes."
+                value={settings.musicVolume}
+                muted={settings.musicMuted}
+                onVolumeChange={(v) => update({ musicVolume: v })}
+                onToggleMute={() => update({ musicMuted: !settings.musicMuted })}
+              />
+
+              <VolumeControlRow
                 label="Volume in game"
                 description="Disparos laser, explosões, saltos e alertas de chefes."
                 value={settings.sfxVolume}

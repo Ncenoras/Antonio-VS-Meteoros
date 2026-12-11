@@ -1,3 +1,4 @@
+import type { CodexEventId } from './bestiary';
 import {
   Boss,
   BossType,
@@ -10,6 +11,7 @@ import {
   PlayerState,
   Projectile,
   ShootingStar,
+  ShootingStarVariant,
   XpOrb,
 } from './types';
 
@@ -57,6 +59,8 @@ export interface RenderContextData {
   lightningArcs?: LightningArc[];
   mouseX: number;
   controlsInverted?: boolean;
+  gravityTint?: number;
+  solarStormActive?: boolean;
   isPlaying: boolean;
 }
 
@@ -185,6 +189,48 @@ function getInterpolatedSkyBiome(bgProgress: number): SkyBiomePalette {
   };
 }
 
+const LOW_GRAVITY_PALETTE: SkyBiomePalette = {
+  skyTop: [5, 22, 68],
+  skyMid: [12, 54, 134],
+  skyBot: [26, 98, 212],
+  glow: [56, 189, 248],
+  nebulaA: [37, 99, 235],
+  nebulaB: [14, 165, 233],
+  hillsFar: [14, 42, 94],
+  hillsNear: [10, 30, 72],
+  starTint: [191, 219, 254],
+};
+
+const HIGH_GRAVITY_PALETTE: SkyBiomePalette = {
+  skyTop: [46, 6, 16],
+  skyMid: [108, 16, 28],
+  skyBot: [176, 30, 38],
+  glow: [248, 113, 113],
+  nebulaA: [220, 38, 38],
+  nebulaB: [239, 68, 68],
+  hillsFar: [64, 14, 22],
+  hillsNear: [44, 10, 16],
+  starTint: [254, 202, 202],
+};
+
+function lerpSkyBiome(
+  a: SkyBiomePalette,
+  b: SkyBiomePalette,
+  t: number
+): SkyBiomePalette {
+  return {
+    skyTop: lerpRgb(a.skyTop, b.skyTop, t),
+    skyMid: lerpRgb(a.skyMid, b.skyMid, t),
+    skyBot: lerpRgb(a.skyBot, b.skyBot, t),
+    glow: lerpRgb(a.glow, b.glow, t),
+    nebulaA: lerpRgb(a.nebulaA, b.nebulaA, t),
+    nebulaB: lerpRgb(a.nebulaB, b.nebulaB, t),
+    hillsFar: lerpRgb(a.hillsFar, b.hillsFar, t),
+    hillsNear: lerpRgb(a.hillsNear, b.hillsNear, t),
+    starTint: lerpRgb(a.starTint, b.starTint, t),
+  };
+}
+
 export function createStarfield(width: number, height: number): Star[] {
   const stars: Star[] = [];
   const count = 115;
@@ -273,9 +319,16 @@ export function renderTitleScene(
   ctx.fillStyle = horizonBand;
   ctx.fillRect(0, groundY - 120, width, 120);
 
-  // 3. Twinkling stars across the sky
+  // 3. Twinkling stars across the sky (skip off-screen)
   for (const s of stars) {
-    if (s.y > groundY - 6) continue;
+    if (
+      s.y > groundY - 6 ||
+      s.y < -s.size ||
+      s.x < -s.size ||
+      s.x > width + s.size
+    ) {
+      continue;
+    }
     const twinkle = 0.45 + 0.55 * Math.sin(time * 2.2 + s.twinkleOffset);
     ctx.fillStyle = `rgba(241, 245, 249, ${(s.alpha * twinkle).toFixed(3)})`;
     ctx.beginPath();
@@ -394,7 +447,43 @@ export function renderGame(
   }
   ctx.translate(-camera.focusX, -camera.focusY);
 
-  const biome = getInterpolatedSkyBiome(data.bgProgress);
+  // Conservative visible world-space bounding box for off-screen culling
+  const safeZoom = Math.max(0.25, camera.zoom || 1);
+  const shakePad = Math.hypot(shakeX, shakeY) / safeZoom + 4;
+  const halfW =
+    camera.angle === 0
+      ? (width * 0.5) / safeZoom + shakePad
+      : Math.hypot(width * 0.5, height * 0.5) / safeZoom + shakePad;
+  const halfH =
+    camera.angle === 0
+      ? (height * 0.5) / safeZoom + shakePad
+      : Math.hypot(width * 0.5, height * 0.5) / safeZoom + shakePad;
+  const viewMinX = camera.focusX - halfW;
+  const viewMaxX = camera.focusX + halfW;
+  const viewMinY = camera.focusY - halfH;
+  const viewMaxY = camera.focusY + halfH;
+  const isInView = (x: number, y: number, padX: number, padY = padX): boolean =>
+    x + padX >= viewMinX &&
+    x - padX <= viewMaxX &&
+    y + padY >= viewMinY &&
+    y - padY <= viewMaxY;
+
+  const baseBiome = getInterpolatedSkyBiome(data.bgProgress);
+  const gTint = data.gravityTint ?? 0;
+  const biome =
+    gTint < -0.005
+      ? lerpSkyBiome(
+          baseBiome,
+          LOW_GRAVITY_PALETTE,
+          Math.min(0.84, Math.abs(gTint) * 0.8)
+        )
+      : gTint > 0.005
+        ? lerpSkyBiome(
+            baseBiome,
+            HIGH_GRAVITY_PALETTE,
+            Math.min(0.84, gTint * 0.8)
+          )
+        : baseBiome;
   const camShift = data.player.x - width * 0.5;
 
   // 1. Progressive sky gradient backdrop (extended wide so camera tilt never clips corners)
@@ -404,6 +493,24 @@ export function renderGame(
   skyGrad.addColorStop(1, rgbStr(biome.skyBot));
   ctx.fillStyle = skyGrad;
   ctx.fillRect(-width, -height, width * 3, height * 3);
+
+  // Subtle solar aurora glow when Tempestade Solar wave event is active
+  if (data.solarStormActive) {
+    const solarPulse = 0.14 + 0.05 * Math.sin(time * 2.8);
+    const solarGrad = ctx.createRadialGradient(
+      width * 0.5,
+      -40,
+      20,
+      width * 0.5,
+      height * 0.25,
+      width * 0.85
+    );
+    solarGrad.addColorStop(0, `rgba(250, 204, 21, ${solarPulse.toFixed(3)})`);
+    solarGrad.addColorStop(0.5, `rgba(245, 158, 11, ${(solarPulse * 0.55).toFixed(3)})`);
+    solarGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = solarGrad;
+    ctx.fillRect(-width, -height, width * 3, height * 2);
+  }
 
   // 1.2 Far cosmic nebula clouds (slow parallax)
   const nebulaSpots = [
@@ -430,6 +537,7 @@ export function renderGame(
     },
   ];
   for (const spot of nebulaSpots) {
+    if (!isInView(spot.x, spot.y, spot.r)) continue;
     const nebGrad = ctx.createRadialGradient(
       spot.x,
       spot.y,
@@ -441,7 +549,7 @@ export function renderGame(
     nebGrad.addColorStop(0, rgbStr(spot.color, spot.alpha));
     nebGrad.addColorStop(1, rgbStr(spot.color, 0));
     ctx.fillStyle = nebGrad;
-    ctx.fillRect(-width, -height, width * 3, height + groundY + 120);
+    ctx.fillRect(spot.x - spot.r, spot.y - spot.r, spot.r * 2, spot.r * 2);
   }
 
   // Subtle cosmic horizon glow
@@ -456,18 +564,19 @@ export function renderGame(
   horizonGlow.addColorStop(0, rgbStr(biome.glow, 0.16));
   horizonGlow.addColorStop(1, rgbStr(biome.skyMid, 0));
   ctx.fillStyle = horizonGlow;
-  ctx.fillRect(-width, -height, width * 3, height + groundY);
+  ctx.fillRect(viewMinX, viewMinY, viewMaxX - viewMinX, Math.min(viewMaxY, groundY) - viewMinY);
 
-  // 2. Subtle deep-space parallax twinkling stars
+  // 2. Subtle deep-space parallax twinkling stars (culled outside viewport)
   const starSpan = width * 1.5;
   const starStart = -width * 0.25;
   const parallaxFactors: [number, number, number] = [0.008, 0.014, 0.022];
   for (const s of data.stars) {
-    const twinkle = 0.55 + 0.45 * Math.sin(time * 2.4 + s.twinkleOffset);
     const factor = parallaxFactors[s.layer];
     const rawX = s.x - camShift * factor - time * (s.speed * 0.14);
     const wrappedX =
       starStart + ((((rawX - starStart) % starSpan) + starSpan) % starSpan);
+    if (!isInView(wrappedX, s.y, s.size + 2)) continue;
+    const twinkle = 0.55 + 0.45 * Math.sin(time * 2.4 + s.twinkleOffset);
     const alpha = s.alpha * twinkle;
     ctx.fillStyle = rgbStr(biome.starTint, alpha);
     ctx.beginPath();
@@ -476,10 +585,21 @@ export function renderGame(
   }
 
   // Distant parallax silhouettes (far & near observatory hills)
-  drawDistantHills(ctx, width, groundY, camShift, biome);
+  drawDistantHills(
+    ctx,
+    width,
+    groundY,
+    camShift,
+    biome,
+    viewMinX,
+    viewMaxX,
+    viewMinY,
+    viewMaxY
+  );
 
-  // 3. XP Orbs
+  // 3. XP Orbs (culled outside viewport)
   for (const orb of data.xpOrbs) {
+    if (!isInView(orb.x, orb.y, 14)) continue;
     ctx.save();
     const pulse = 1 + 0.18 * Math.sin(time * 8 + orb.x);
     ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
@@ -498,26 +618,53 @@ export function renderGame(
   }
 
   // 4. Ground / Base Platform
-  drawBaseGround(ctx, width, height, groundY, time, data.baseFlashTimer);
-
-  // 5. Mouse target guide on ground
-  if (data.isPlaying) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(data.mouseX - 8, groundY + 4);
-    ctx.lineTo(data.mouseX + 8, groundY + 4);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.7)';
-    ctx.beginPath();
-    ctx.arc(data.mouseX, groundY + 4, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  if (viewMaxY >= groundY - 8) {
+    drawBaseGround(
+      ctx,
+      width,
+      height,
+      groundY,
+      time,
+      data.baseFlashTimer,
+      viewMinX,
+      viewMaxX,
+      viewMaxY
+    );
   }
 
-  // 6. Boss (behind player projectiles, with rich animations)
-  if (data.boss) {
+  // 5. Mouse target guide on ground (flips to opposite side during Sandstorm)
+  if (data.isPlaying) {
+    const guideX = data.controlsInverted ? width - data.mouseX : data.mouseX;
+    if (isInView(guideX, groundY + 4, 14)) {
+      ctx.save();
+      ctx.strokeStyle = data.controlsInverted
+        ? 'rgba(251, 191, 36, 0.5)'
+        : 'rgba(56, 189, 248, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(guideX - 8, groundY + 4);
+      ctx.lineTo(guideX + 8, groundY + 4);
+      ctx.stroke();
+      ctx.fillStyle = data.controlsInverted
+        ? 'rgba(251, 191, 36, 0.85)'
+        : 'rgba(56, 189, 248, 0.7)';
+      ctx.beginPath();
+      ctx.arc(guideX, groundY + 4, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 6. Boss (behind player projectiles, with rich animations, culled outside viewport)
+  const isAllendeSplit =
+    data.boss?.type === 'allende' &&
+    data.boss.allendeState !== 'patrol' &&
+    data.boss.allendeState !== 'boomerang_burst';
+  if (
+    data.boss &&
+    (isAllendeSplit ||
+      isInView(data.boss.x, data.boss.y, data.boss.radius * 3.8 + 48))
+  ) {
     if (camera.isRoaring) {
       // Echoing sonic roar shockwave rings radiating from the frozen boss
       const ringColor =
@@ -533,7 +680,9 @@ export function renderGame(
                   ? '234, 88, 12'
                   : data.boss.type === 'barringer'
                     ? '234, 179, 8'
-                    : '245, 158, 11';
+                    : data.boss.type === 'allende'
+                      ? '129, 140, 248'
+                      : '245, 158, 11';
       for (let i = 0; i < 3; i++) {
         const waveCycle = (camera.roarProgress * 2.1 + i * 0.33) % 1;
         const ringRadius = data.boss.radius * (0.9 + waveCycle * 2.9);
@@ -550,19 +699,46 @@ export function renderGame(
     drawBoss(ctx, data.boss, data.player, time);
   }
 
-  // 6.5 Shooting Star (bonus golden passive reward)
+  // 6.5 Shooting Star (bonus golden passive reward, culled only if both head & trail off-screen)
   if (data.shootingStar) {
-    drawShootingStar(ctx, data.shootingStar, time);
+    const sStar = data.shootingStar;
+    let starVisible = isInView(sStar.x, sStar.y, sStar.radius * 2.6 + 22);
+    if (!starVisible && sStar.trail.length > 0) {
+      for (let i = 0; i < sStar.trail.length; i++) {
+        if (isInView(sStar.trail[i].x, sStar.trail[i].y, 20)) {
+          starVisible = true;
+          break;
+        }
+      }
+    }
+    if (starVisible) {
+      drawShootingStar(ctx, sStar, time);
+    }
   }
 
-  // 7. Meteor Enemies
+  // 7. Meteor Enemies (culled outside viewport with generous margin for reentry trail)
   for (const enemy of data.enemies) {
+    if (!isInView(enemy.x, enemy.y, enemy.radius * 3.8 + 20)) continue;
     drawEnemy(ctx, enemy, data.player, time);
   }
 
-  // 7.5 Ground warning indicators for Willamette falling smoke clouds
+  // 7.5 Ground warning indicators for Willamette smoke drops & Chuva de Meteoros event
   for (const proj of data.projectiles) {
-    if (proj.kind !== 'willamette_smoke_drop' || proj.y >= groundY) continue;
+    if (
+      (proj.kind !== 'willamette_smoke_drop' &&
+        proj.kind !== 'event_meteor_rain') ||
+      proj.y >= groundY
+    ) {
+      continue;
+    }
+    if (
+      proj.x + proj.radius * 1.3 < viewMinX ||
+      proj.x - proj.radius * 1.3 > viewMaxX ||
+      viewMaxY < 0 ||
+      viewMinY > groundY + 14
+    ) {
+      continue;
+    }
     const isTelegraphing = (proj.telegraphTimer ?? 0) > 0;
     const dur = Math.max(0.01, proj.telegraphDuration ?? 0.9);
     const prog = isTelegraphing
@@ -625,21 +801,36 @@ export function renderGame(
     ctx.restore();
   }
 
-  // 8. Projectiles
+  // 8. Projectiles (culled outside viewport)
   for (const proj of data.projectiles) {
+    const projPad = Math.max(44, proj.radius * 3.8 + 24 * (proj.sizeScale ?? 1));
+    if (!isInView(proj.x, proj.y, projPad)) continue;
     drawProjectile(ctx, proj, time);
   }
 
-  // 9. Drones ("Robôzinhos")
+  // 9. Drones ("Robôzinhos", culled outside viewport)
   for (const drone of data.drones) {
+    if (!isInView(drone.x, drone.y, 32)) continue;
     drawDrone(ctx, drone, time);
   }
 
-  // 10. Player (Antonio)
-  drawAntonio(ctx, data.player, time, Boolean(data.controlsInverted));
+  // 10. Player (Antonio, culled outside viewport)
+  {
+    const pScale = data.player.scale ?? 1;
+    if (isInView(data.player.x, data.player.y - 30 * pScale, 84 * pScale)) {
+      drawAntonio(ctx, data.player, time, Boolean(data.controlsInverted));
+    }
+  }
 
-  // 11. Particles
+  // 11. Particles (culled outside viewport)
   for (const p of data.particles) {
+    const pad = p.ring
+      ? p.size + (p.ringWidth ?? 3) + 4
+      : p.shape === 'spark'
+        ? p.size + Math.max(Math.abs(p.vx), Math.abs(p.vy)) * 0.03 + 4
+        : p.size + 4;
+    if (!isInView(p.x, p.y, pad)) continue;
+
     ctx.save();
     ctx.globalAlpha = Math.max(0, p.alpha);
     if (p.ring) {
@@ -686,9 +877,17 @@ export function renderGame(
     ctx.restore();
   }
 
-  // 11.5 Lightning Arcs (Núcleo Sobrecarregado Ficha)
+  // 11.5 Lightning Arcs (Núcleo Sobrecarregado Ficha, culled outside viewport)
   if (data.lightningArcs && data.lightningArcs.length > 0) {
     for (const arc of data.lightningArcs) {
+      if (
+        Math.max(arc.x1, arc.x2) + 16 < viewMinX ||
+        Math.min(arc.x1, arc.x2) - 16 > viewMaxX ||
+        Math.max(arc.y1, arc.y2) + 16 < viewMinY ||
+        Math.min(arc.y1, arc.y2) - 16 > viewMaxY
+      ) {
+        continue;
+      }
       const alpha = Math.max(0, arc.life / arc.maxLife);
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -728,8 +927,11 @@ export function renderGame(
     }
   }
 
-  // 12. Floating Damage / XP Numbers
+  // 12. Floating Damage / XP Numbers (culled outside viewport)
   for (const ft of data.floatingTexts) {
+    const padX = Math.max(44, ft.text.length * ft.size * 0.45);
+    const padY = ft.size + 12;
+    if (!isInView(ft.x, ft.y, padX, padY)) continue;
     const progress = 1 - ft.life / ft.maxLife;
     const alpha = progress < 0.7 ? 1 : 1 - (progress - 0.7) / 0.3;
     ctx.save();
@@ -808,11 +1010,18 @@ function drawDistantHills(
   width: number,
   groundY: number,
   camShift: number,
-  biome: SkyBiomePalette
+  biome: SkyBiomePalette,
+  viewMinX: number,
+  viewMaxX: number,
+  viewMinY: number,
+  viewMaxY: number
 ): void {
-  const minX = -width * 0.5;
-  const maxX = width * 1.5;
+  if (viewMaxY < groundY - 120 || viewMinY > groundY + 12) return;
+
   const step = 36;
+  const minX = Math.floor(Math.max(-width * 0.5, viewMinX - step) / step) * step;
+  const maxX = Math.ceil(Math.min(width * 1.5, viewMaxX + step) / step) * step;
+  if (minX >= maxX) return;
 
   // Far mountain ridge (0.14x parallax)
   ctx.save();
@@ -873,8 +1082,16 @@ function drawBaseGround(
   height: number,
   groundY: number,
   time: number,
-  baseFlashTimer: number
+  baseFlashTimer: number,
+  viewMinX: number,
+  viewMaxX: number,
+  viewMaxY: number
 ): void {
+  const spanMinX = Math.max(-width, Math.floor(viewMinX) - 4);
+  const spanMaxX = Math.min(width * 2, Math.ceil(viewMaxX) + 4);
+  const spanW = Math.max(0, spanMaxX - spanMinX);
+  const spanH = Math.max(0, Math.min(height * 2, Math.ceil(viewMaxY) - groundY + 4));
+
   ctx.save();
   // Planetary crust
   const groundGrad = ctx.createLinearGradient(0, groundY, 0, height);
@@ -882,7 +1099,7 @@ function drawBaseGround(
   groundGrad.addColorStop(0.25, '#0f172a');
   groundGrad.addColorStop(1, '#060a14');
   ctx.fillStyle = groundGrad;
-  ctx.fillRect(-width, groundY, width * 3, height * 2);
+  ctx.fillRect(spanMinX, groundY, spanW, spanH);
 
   // Energy barrier line across the base
   const isDamaged = baseFlashTimer > 0;
@@ -893,14 +1110,15 @@ function drawBaseGround(
   ctx.strokeStyle = barrierColor;
   ctx.lineWidth = isDamaged ? 4 : 2.5;
   ctx.beginPath();
-  ctx.moveTo(-width, groundY);
-  ctx.lineTo(width * 2, groundY);
+  ctx.moveTo(spanMinX, groundY);
+  ctx.lineTo(spanMaxX, groundY);
   ctx.stroke();
 
-  // Subtle base tech segments
+  // Subtle base tech segments (culled outside horizontal view)
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
   ctx.lineWidth = 1;
   for (let x = 24; x < width; x += 64) {
+    if (x + 28 < viewMinX || x > viewMaxX) continue;
     ctx.beginPath();
     ctx.moveTo(x, groundY + 6);
     ctx.lineTo(x + 28, groundY + 6);
@@ -1352,6 +1570,13 @@ function drawEnemy(
       sparkColor = 'rgba(239, 68, 68, 0.82)';
       baseLenMult = 2.45;
       widthMult = 0.94;
+    } else if (enemy.type === 'bolido') {
+      outerStop0 = 'rgba(250, 204, 21, 0.92)';
+      outerStop1 = 'rgba(254, 240, 138, 0.44)';
+      coreStop0 = 'rgba(255, 255, 255, 0.98)';
+      sparkColor = 'rgba(254, 249, 195, 0.98)';
+      baseLenMult = 3.55;
+      widthMult = 1.04;
     }
 
     const rTrail = enemy.radius;
@@ -1967,6 +2192,52 @@ function drawEnemy(
       drawPolygonMeteor(ctx, r * 0.88, 11, 0.12);
       ctx.stroke();
     }
+  } else if (enemy.type === 'bolido') {
+    const pulse = 1 + 0.16 * Math.sin(time * 22 + enemy.id);
+    if (!flash) {
+      // Intense radiant white-gold flare halo
+      const halo = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.95 * pulse);
+      halo.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      halo.addColorStop(0.42, 'rgba(254, 240, 138, 0.65)');
+      halo.addColorStop(0.75, 'rgba(250, 204, 21, 0.24)');
+      halo.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.95 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const bolidoGrad = ctx.createRadialGradient(-r * 0.18, -r * 0.18, r * 0.08, 0, 0, r);
+    if (flash) {
+      bolidoGrad.addColorStop(0, '#ffffff');
+      bolidoGrad.addColorStop(1, '#ffffff');
+    } else {
+      bolidoGrad.addColorStop(0, '#ffffff');
+      bolidoGrad.addColorStop(0.45, '#fef08a');
+      bolidoGrad.addColorStop(0.82, '#facc15');
+      bolidoGrad.addColorStop(1, '#ea580c');
+    }
+    ctx.fillStyle = bolidoGrad;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.6;
+    drawPolygonMeteor(ctx, r, 10, 0.2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (!flash) {
+      // Crosshair flare beams + bright internal energy cracks
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.38 * pulse, 0);
+      ctx.lineTo(r * 1.38 * pulse, 0);
+      ctx.moveTo(0, -r * 1.38 * pulse);
+      ctx.lineTo(0, r * 1.38 * pulse);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   ctx.restore();
 
@@ -1977,6 +2248,38 @@ function drawEnemy(
       ctx.globalAlpha = cloakVis;
     }
     drawMeteorFace(ctx, enemy, player, time);
+    ctx.restore();
+  }
+
+  // Crackling electric cage when paralyzed by Arco Paralisante
+  if ((enemy.paralyzeTimer ?? 0) > 0 && (enemy.type !== 'enstatito' || cloakVis > 0.12)) {
+    ctx.save();
+    const pr = enemy.radius * 1.15;
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let arc = 0; arc < 3; arc++) {
+      const baseAng = time * 16 + enemy.id * 1.3 + arc * ((Math.PI * 2) / 3);
+      const midAng = baseAng + 0.55;
+      const endAng = baseAng + 1.1;
+      const x1 = Math.cos(baseAng) * (pr * 0.88);
+      const y1 = Math.sin(baseAng) * (pr * 0.88);
+      const mx = Math.cos(midAng) * (pr * 1.18);
+      const my = Math.sin(midAng) * (pr * 1.18);
+      const x2 = Math.cos(endAng) * (pr * 0.92);
+      const y2 = Math.sin(endAng) * (pr * 0.92);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(mx, my);
+      ctx.lineTo(x2, y2);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.75)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, pr * 0.98, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1996,7 +2299,9 @@ function drawEnemy(
             ? '#ef4444'
             : enemy.type === 'enstatito'
               ? '#a3e635'
-              : '#38bdf8';
+              : enemy.type === 'bolido'
+                ? '#fde047'
+                : '#38bdf8';
     ctx.fillRect(-barW / 2, -enemy.radius - 11, barW * pct, barH);
   }
 
@@ -2503,6 +2808,30 @@ function drawMeteorFace(
     ctx.moveTo(-r * 0.34, r * 0.3);
     ctx.lineTo(r * 0.34, r * 0.3);
     ctx.stroke();
+  } else if (enemy.type === 'bolido') {
+    // Super bright ecstatic face ready to burst into radiant light
+    ctx.fillStyle = '#713f12';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread, eyeY, r * 0.16, 0, Math.PI * 2);
+    ctx.arc(eyeSpread, eyeY, r * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread + lookX * 0.4, eyeY + lookY * 0.4, r * 0.085, 0, Math.PI * 2);
+    ctx.arc(eyeSpread + lookX * 0.4, eyeY + lookY * 0.4, r * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#713f12';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.25, r * 0.19, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.28, r * 0.09, 0, Math.PI);
+    ctx.fill();
   }
 }
 
@@ -2556,7 +2885,9 @@ function drawBoss(
                 ? '#ea580c'
                 : boss.type === 'barringer'
                   ? '#eab308'
-                  : '#f59e0b';
+                  : boss.type === 'allende'
+                    ? '#818cf8'
+                    : '#f59e0b';
     for (let i = 0; i < rayCount; i++) {
       const a = (i * Math.PI * 2) / rayCount;
       ctx.save();
@@ -2587,6 +2918,8 @@ function drawBoss(
     drawWillametteBoss(ctx, boss, player, time);
   } else if (boss.type === 'barringer') {
     drawBarringerBoss(ctx, boss, player, time);
+  } else if (boss.type === 'allende') {
+    drawAllendeBoss(ctx, boss, player, time);
   } else {
     drawChicxulubBoss(ctx, boss, player, time);
   }
@@ -2829,20 +3162,56 @@ function drawHobaBoss(
   ctx.restore();
 }
 
+const SHOOTING_STAR_PALETTES = {
+  red: {
+    trailRgb: '248, 113, 113',
+    auraInner: 'rgba(254, 226, 226, 0.96)',
+    auraMid: 'rgba(239, 68, 68, 0.6)',
+    auraOuter: 'rgba(220, 38, 38, 0)',
+    fill: '#ef4444',
+    stroke: '#fecaca',
+  },
+  blue: {
+    trailRgb: '56, 189, 248',
+    auraInner: 'rgba(224, 242, 254, 0.96)',
+    auraMid: 'rgba(56, 189, 248, 0.6)',
+    auraOuter: 'rgba(37, 99, 235, 0)',
+    fill: '#38bdf8',
+    stroke: '#e0f2fe',
+  },
+  green: {
+    trailRgb: '74, 222, 128',
+    auraInner: 'rgba(220, 252, 231, 0.96)',
+    auraMid: 'rgba(34, 197, 94, 0.6)',
+    auraOuter: 'rgba(22, 163, 74, 0)',
+    fill: '#22c55e',
+    stroke: '#dcfce7',
+  },
+  yellow: {
+    trailRgb: '250, 204, 21',
+    auraInner: 'rgba(254, 249, 195, 0.95)',
+    auraMid: 'rgba(250, 204, 21, 0.55)',
+    auraOuter: 'rgba(234, 179, 8, 0)',
+    fill: '#facc15',
+    stroke: '#fef08a',
+  },
+} as const;
+
 function drawShootingStar(
   ctx: CanvasRenderingContext2D,
   star: ShootingStar,
   time: number
 ): void {
+  const palette = SHOOTING_STAR_PALETTES[star.variant ?? 'yellow'];
   ctx.save();
 
-  // Luminous golden comet trail
+  // Luminous colored comet trail
   if (star.trail.length > 1) {
     for (let i = 0; i < star.trail.length - 1; i++) {
       const p1 = star.trail[i];
       const p2 = star.trail[i + 1];
       const t = 1 - i / star.trail.length;
-      ctx.strokeStyle = `rgba(250, 204, 21, ${(t * 0.65).toFixed(2)})`;
+      ctx.strokeStyle = `rgba(${palette.trailRgb}, ${(t * 0.72).toFixed(2)})`;
       ctx.lineWidth = Math.max(1.5, t * 14);
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -2854,12 +3223,12 @@ function drawShootingStar(
 
   ctx.translate(star.x, star.y);
 
-  // Outer golden aura pulse
+  // Outer aura pulse
   const pulse = 1 + 0.14 * Math.sin(time * 12);
   const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, star.radius * 1.9 * pulse);
-  glow.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
-  glow.addColorStop(0.4, 'rgba(250, 204, 21, 0.55)');
-  glow.addColorStop(1, 'rgba(234, 179, 8, 0)');
+  glow.addColorStop(0, palette.auraInner);
+  glow.addColorStop(0.4, palette.auraMid);
+  glow.addColorStop(1, palette.auraOuter);
   ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(0, 0, star.radius * 1.9 * pulse, 0, Math.PI * 2);
@@ -2869,9 +3238,9 @@ function drawShootingStar(
   ctx.rotate(star.rotation);
   const outerR = 17;
   const innerR = 7.5;
-  ctx.fillStyle = '#facc15';
-  ctx.strokeStyle = '#fef08a';
-  ctx.lineWidth = 2;
+  ctx.fillStyle = palette.fill;
+  ctx.strokeStyle = palette.stroke;
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
   for (let i = 0; i < 10; i++) {
     const r = i % 2 === 0 ? outerR : innerR;
@@ -4219,6 +4588,227 @@ function drawBarringerBoss(
   ctx.fill();
 }
 
+function drawAllendeBoss(
+  ctx: CanvasRenderingContext2D,
+  boss: Boss,
+  player: PlayerState,
+  time: number
+): void {
+  const pieces = boss.allendePieces ?? [];
+  const flash = boss.hitFlash > 0 || boss.dying;
+  const isSplit =
+    boss.allendeState !== 'patrol' && boss.allendeState !== 'boomerang_burst';
+
+  // Faint dark-indigo energy core binding the united segments together
+  if (!isSplit && !flash) {
+    const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, boss.radius * 1.45);
+    aura.addColorStop(0, 'rgba(129, 140, 248, 0.34)');
+    aura.addColorStop(0.55, 'rgba(79, 70, 229, 0.14)');
+    aura.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, boss.radius * 1.45, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing fracture filaments linking the united pieces
+    ctx.save();
+    ctx.strokeStyle = 'rgba(129, 140, 248, 0.72)';
+    ctx.lineWidth = 2.4;
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i];
+      const fx = p.state === 'united' ? p.ox : p.x - boss.x;
+      const fy = p.state === 'united' ? p.oy : p.y - boss.y;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(fx, fy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i];
+    const relX = p.state === 'united' ? p.ox : p.x - boss.x;
+    const relY = p.state === 'united' ? p.oy : p.y - boss.y;
+    const pr = p.radius;
+
+    // Telegraph laser warning line straight toward impact zone when a piece is about to drop
+    if (p.state === 'telegraph') {
+      const pulse = 0.45 + 0.55 * Math.sin(time * 28 + p.seed);
+      ctx.save();
+      ctx.strokeStyle = `rgba(129, 140, 248, ${(0.45 + pulse * 0.45).toFixed(2)})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(relX, relY);
+      ctx.lineTo(
+        relX + (player.x - p.x) * 0.9,
+        relY + 460
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(relX, relY);
+
+    // Grounded hazard aura so players know stepping on fallen fragments hurts
+    if (p.state === 'grounded' && !flash) {
+      const dangerPulse = 0.42 + 0.38 * Math.sin(time * 10 + p.seed);
+      const groundGlow = ctx.createRadialGradient(0, 0, pr * 0.4, 0, 0, pr * 1.45);
+      groundGlow.addColorStop(0, `rgba(192, 132, 252, ${(dangerPulse * 0.65).toFixed(2)})`);
+      groundGlow.addColorStop(1, 'rgba(129, 140, 248, 0)');
+      ctx.fillStyle = groundGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Falling fiery indigo reentry flare
+    if (p.state === 'falling' || p.state === 'rising') {
+      const trailGrad = ctx.createRadialGradient(0, 0, pr * 0.3, 0, 0, pr * 1.55);
+      trailGrad.addColorStop(0, 'rgba(165, 180, 252, 0.55)');
+      trailGrad.addColorStop(1, 'rgba(79, 70, 229, 0)');
+      ctx.fillStyle = trailGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, pr * 1.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.rotate(p.rotation);
+
+    // Dark carbonaceous chondrite fragment polygon
+    const sides = 7 + (p.seed % 3);
+    const rockGrad = ctx.createRadialGradient(-pr * 0.25, -pr * 0.25, pr * 0.1, 0, 0, pr);
+    if (flash) {
+      rockGrad.addColorStop(0, '#ffffff');
+      rockGrad.addColorStop(1, '#ffffff');
+    } else {
+      rockGrad.addColorStop(0, '#27272a');
+      rockGrad.addColorStop(0.65, '#18181b');
+      rockGrad.addColorStop(1, '#09090b');
+    }
+    ctx.fillStyle = rockGrad;
+    ctx.strokeStyle = flash
+      ? '#ffffff'
+      : p.state === 'telegraph' || p.state === 'falling' || p.state === 'grounded'
+        ? '#c084fc'
+        : '#4f46e5';
+    ctx.lineWidth = p.state === 'telegraph' || p.state === 'grounded' ? 3 : 2.2;
+
+    ctx.beginPath();
+    for (let s = 0; s < sides; s++) {
+      const ang = (s * Math.PI * 2) / sides;
+      const jag = 0.82 + 0.22 * Math.sin(s * 2.7 + p.seed * 1.9);
+      const vx = Math.cos(ang) * pr * jag;
+      const vy = Math.sin(ang) * pr * jag;
+      if (s === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (!flash) {
+      // Characteristic pale calcium-aluminum inclusions & chondrules of the Allende meteorite
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.24)';
+      ctx.beginPath();
+      ctx.arc(-pr * 0.35, -pr * 0.28, pr * 0.12, 0, Math.PI * 2);
+      ctx.arc(pr * 0.32, pr * 0.36, pr * 0.09, 0, Math.PI * 2);
+      ctx.arc(pr * 0.42, -pr * 0.32, pr * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Multiple eerie eyes & mouths scattered across the fragments (tracking Antonio)
+    if (!flash) {
+      ctx.save();
+      ctx.translate(relX, relY);
+      const dx = player.x - p.x;
+      const dy = player.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const lx = (dx / d) * 2.1;
+      const ly = (dy / d) * 1.8;
+
+      const drawAllendeEye = (ex: number, ey: number, er: number) => {
+        ctx.fillStyle = '#09090b';
+        ctx.beginPath();
+        ctx.arc(ex, ey, er * 1.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = p.state === 'telegraph' ? '#fef08a' : '#c084fc';
+        ctx.beginPath();
+        ctx.arc(ex + lx * 0.35, ey + ly * 0.35, er, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#1e1b4b';
+        ctx.beginPath();
+        ctx.arc(ex + lx * 0.75, ey + ly * 0.75, er * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      };
+
+      const drawAllendeMouth = (
+        mx: number,
+        my: number,
+        mw: number,
+        mh: number,
+        tilt: number
+      ) => {
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(tilt);
+        ctx.fillStyle = '#020617';
+        ctx.strokeStyle = '#818cf8';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, mw, mh, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Jagged pale teeth inside each scattered mouth
+        ctx.fillStyle = '#e2e8f0';
+        const toothCount = 3;
+        for (let t = 0; t < toothCount; t++) {
+          const tx = -mw * 0.55 + (t * mw * 1.1) / (toothCount - 1);
+          ctx.beginPath();
+          ctx.moveTo(tx - 2.1, -mh * 0.85);
+          ctx.lineTo(tx, -mh * 0.15);
+          ctx.lineTo(tx + 2.1, -mh * 0.85);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      };
+
+      if (p.seed === 0) {
+        drawAllendeEye(-pr * 0.32, -pr * 0.18, 4.4);
+        drawAllendeEye(pr * 0.28, -pr * 0.3, 3.3);
+        drawAllendeMouth(pr * 0.04, pr * 0.32, pr * 0.36, pr * 0.18, -0.15);
+      } else if (p.seed === 1) {
+        drawAllendeEye(pr * 0.25, -pr * 0.2, 4.5);
+        drawAllendeEye(-pr * 0.22, pr * 0.28, 3.2);
+        drawAllendeMouth(-pr * 0.05, -pr * 0.02, pr * 0.34, pr * 0.16, 0.2);
+      } else if (p.seed === 2) {
+        // Central cluster piece: three eyes and a wide grinning maw
+        drawAllendeEye(-pr * 0.38, -pr * 0.22, 4.0);
+        drawAllendeEye(pr * 0.38, -pr * 0.22, 4.0);
+        drawAllendeEye(0, -pr * 0.44, 3.4);
+        drawAllendeMouth(0, pr * 0.24, pr * 0.44, pr * 0.22, 0);
+      } else if (p.seed === 3) {
+        drawAllendeEye(-pr * 0.2, -pr * 0.24, 4.2);
+        drawAllendeMouth(-pr * 0.08, pr * 0.26, pr * 0.35, pr * 0.17, 0.18);
+        drawAllendeEye(pr * 0.36, pr * 0.05, 3.0);
+      } else {
+        drawAllendeEye(pr * 0.22, -pr * 0.25, 4.1);
+        drawAllendeEye(-pr * 0.3, -pr * 0.02, 3.4);
+        drawAllendeMouth(pr * 0.08, pr * 0.28, pr * 0.36, pr * 0.18, -0.2);
+      }
+      ctx.restore();
+    }
+  }
+}
+
 function drawMiniVolcano(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -5019,6 +5609,56 @@ function drawProjectile(
     ctx.arc(-4, -3, 2.5, 0, Math.PI * 2);
     ctx.arc(6, 4, 2, 0, Math.PI * 2);
     ctx.fill();
+  } else if (proj.kind === 'event_meteor_rain') {
+    // Skip rendering queued meteor rain drops while parked off-screen during telegraph countdown
+    if ((proj.telegraphTimer ?? 0) > 0) {
+      ctx.restore();
+      return;
+    }
+
+    const r = proj.radius;
+    ctx.translate(proj.x, proj.y);
+
+    // Blazing reentry tail straight behind the falling meteorite
+    const tailGrad = ctx.createLinearGradient(0, 0, 0, -r * 3.1);
+    tailGrad.addColorStop(0, 'rgba(249, 115, 22, 0.85)');
+    tailGrad.addColorStop(0.5, 'rgba(239, 68, 68, 0.35)');
+    tailGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = tailGrad;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.78, 0);
+    ctx.quadraticCurveTo(0, -r * 3.3, r * 0.78, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner bright flame core
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.82)';
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.42, 0);
+    ctx.quadraticCurveTo(0, -r * 1.8, r * 0.42, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Spinning molten-crusted meteoroid rock
+    ctx.save();
+    ctx.rotate(proj.angle);
+    ctx.fillStyle = '#57534e';
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 2;
+    drawPolygonMeteor(ctx, r, 7, 0.2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle rim fissures tucked near edges so face stays super clear
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.arc(-r * 0.56, -r * 0.35, r * 0.14, 0, Math.PI * 2);
+    ctx.arc(r * 0.54, r * 0.36, r * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Upright expressive face (happy, sad, angry, or scared)
+    drawRainMeteorFace(ctx, r, proj.meteorExpression ?? 'angry', time, proj.id);
   } else if (proj.kind === 'willamette_scrap') {
     // Heavy spinning industrial bolt, nail, or nut projectile
     ctx.translate(proj.x, proj.y);
@@ -5186,6 +5826,68 @@ function drawProjectile(
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+  } else if (proj.kind === 'bolido_light') {
+    // Super bright blinding golden-white light flare shot released by Bólido explosion
+    const velAng = Math.atan2(proj.vy, proj.vx);
+    ctx.translate(proj.x, proj.y);
+    ctx.rotate(velAng);
+
+    const glow = ctx.createRadialGradient(0, 0, 1.5, 0, 0, proj.radius * 2.2);
+    glow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    glow.addColorStop(0.5, 'rgba(254, 240, 138, 0.72)');
+    glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, proj.radius * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.lineTo(-10, -4.5);
+    ctx.lineTo(-6, 0);
+    ctx.lineTo(-10, 4.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(1, 0, proj.radius * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (proj.kind === 'allende_meteorite') {
+    // Boomerang dark meteorite fragment launched by Allende
+    const returning = !!proj.boomerangReturning;
+    ctx.translate(proj.x, proj.y);
+    ctx.rotate(proj.angle);
+
+    ctx.fillStyle = returning
+      ? 'rgba(192, 132, 252, 0.45)'
+      : 'rgba(129, 140, 248, 0.32)';
+    ctx.beginPath();
+    ctx.arc(0, 0, proj.radius * 1.55, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#18181b';
+    ctx.strokeStyle = returning ? '#c084fc' : '#818cf8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let s = 0; s < 6; s++) {
+      const ang = (s * Math.PI * 2) / 6;
+      const rad = proj.radius * (s % 2 === 0 ? 1.05 : 0.78);
+      const vx = Math.cos(ang) * rad;
+      const vy = Math.sin(ang) * rad;
+      if (s === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing eye speck inside each meteorite shard
+    ctx.fillStyle = returning ? '#f5d0fe' : '#a5b4fc';
+    ctx.beginPath();
+    ctx.arc(2, -1, 2.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   ctx.restore();
@@ -5278,7 +5980,8 @@ export function renderBestiarySpecimen(
     specimenId === 'chelyabinsk' ||
     specimenId === 'ensisheim' ||
     specimenId === 'willamette' ||
-    specimenId === 'barringer'
+    specimenId === 'barringer' ||
+    specimenId === 'allende'
   ) {
     const bossRadius =
       specimenId === 'hoba'
@@ -5289,7 +5992,9 @@ export function renderBestiarySpecimen(
             ? 56
             : specimenId === 'ensisheim' || specimenId === 'barringer'
               ? 58
-              : 60;
+              : specimenId === 'allende'
+                ? 62
+                : 60;
     const scale = Math.min(1.05, Math.min(width, height) / 215);
     const dummyBoss: Boss = {
       id: 999,
@@ -5333,21 +6038,25 @@ export function renderBestiarySpecimen(
                   ? 'Willamette'
                   : specimenId === 'barringer'
                     ? 'Barringer'
-                    : 'Chicxulub',
+                    : specimenId === 'allende'
+                      ? 'Allende'
+                      : 'Chicxulub',
       epithet:
         specimenId === 'hoba'
           ? 'A Muralha Plana'
           : specimenId === 'tunguska'
             ? 'O Impacto Fantasma'
             : specimenId === 'chelyabinsk'
-              ? 'A Flashbang Natural'
+              ? 'O Flashbang Natural'
               : specimenId === 'ensisheim'
                 ? 'O Prisioneiro'
                 : specimenId === 'willamette'
                   ? 'O Colosso de Ferro'
                   : specimenId === 'barringer'
                     ? 'O Titã Desértico'
-                    : 'O Exterminador',
+                    : specimenId === 'allende'
+                      ? 'O Enxame Fragmentado'
+                      : 'O Exterminador',
       introState: 'active',
       introTimer: 0,
       hobaState: 'hover',
@@ -5362,6 +6071,18 @@ export function renderBestiarySpecimen(
       willametteTimer: 1.5,
       barringerState: 'patrol',
       barringerTimer: 1.5,
+      allendeState: 'patrol',
+      allendeTimer: 1.5,
+      allendePieces:
+        specimenId === 'allende'
+          ? [
+              { id: 0, ox: -25, oy: -22, x: -25, y: -22, vx: 0, vy: 0, radius: 26, rotation: Math.sin(time * 1.4) * 0.08, seed: 0, state: 'united', timer: 0, hitPlayer: false },
+              { id: 1, ox: 26, oy: -20, x: 26, y: -20, vx: 0, vy: 0, radius: 25, rotation: Math.sin(time * 1.4 + 1) * 0.08, seed: 1, state: 'united', timer: 0, hitPlayer: false },
+              { id: 2, ox: 0, oy: 0, x: 0, y: 0, vx: 0, vy: 0, radius: 29, rotation: Math.sin(time * 1.4 + 2) * 0.08, seed: 2, state: 'united', timer: 0, hitPlayer: false },
+              { id: 3, ox: -26, oy: 22, x: -26, y: 22, vx: 0, vy: 0, radius: 25, rotation: Math.sin(time * 1.4 + 3) * 0.08, seed: 3, state: 'united', timer: 0, hitPlayer: false },
+              { id: 4, ox: 25, oy: 24, x: 25, y: 24, vx: 0, vy: 0, radius: 26, rotation: Math.sin(time * 1.4 + 4) * 0.08, seed: 4, state: 'united', timer: 0, hitPlayer: false },
+            ]
+          : undefined,
     };
 
     const relativePlayer: PlayerState = {
@@ -5390,6 +6111,7 @@ export function renderBestiarySpecimen(
     enstatito: 25,
     eucrito: 27,
     diogenito: 36,
+    bolido: 23,
   };
   const r = baseRadiusMap[specimenId];
   const scale = Math.min(2.75, (Math.min(width, height) * 0.28) / r);
@@ -5441,5 +6163,476 @@ export function renderBestiarySpecimen(
   ctx.scale(scale, scale);
   drawEnemy(ctx, dummyEnemy, relativePlayer, time);
   ctx.restore();
+}
+
+function drawRainMeteorFace(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  expression: 'happy' | 'sad' | 'angry' | 'scared',
+  time: number,
+  seed: number
+): void {
+  const eyeSpread = r * 0.35;
+  const eyeY = -r * 0.12;
+
+  if (expression === 'happy') {
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread, eyeY, r * 0.17, 0, Math.PI * 2);
+    ctx.arc(eyeSpread, eyeY, r * 0.17, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread, eyeY + 0.5, r * 0.085, 0, Math.PI * 2);
+    ctx.arc(eyeSpread, eyeY + 0.5, r * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Raised cheerful eyebrows
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(-eyeSpread - 4, eyeY - 4.5);
+    ctx.lineTo(-eyeSpread + 3.5, eyeY - 6.5);
+    ctx.moveTo(eyeSpread - 3.5, eyeY - 6.5);
+    ctx.lineTo(eyeSpread + 4, eyeY - 4.5);
+    ctx.stroke();
+
+    // Big cheerful curved smile
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, r * 0.14, r * 0.33, 0.12 * Math.PI, 0.88 * Math.PI);
+    ctx.stroke();
+  } else if (expression === 'sad') {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(-eyeSpread, eyeY, r * 0.17, r * 0.19, 0, 0, Math.PI * 2);
+    ctx.ellipse(eyeSpread, eyeY, r * 0.17, r * 0.19, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread, eyeY + 1.5, r * 0.085, 0, Math.PI * 2);
+    ctx.arc(eyeSpread, eyeY + 1.5, r * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glistening tear drop
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread - 1.5, eyeY + r * 0.23, r * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Drooping inner brows
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(-eyeSpread - 4, eyeY - 3);
+    ctx.lineTo(-eyeSpread + 3.5, eyeY - 6.2);
+    ctx.moveTo(eyeSpread + 4, eyeY - 3);
+    ctx.lineTo(eyeSpread - 3.5, eyeY - 6.2);
+    ctx.stroke();
+
+    // Downturned sad mouth
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.arc(0, r * 0.45, r * 0.27, 1.15 * Math.PI, 1.85 * Math.PI);
+    ctx.stroke();
+  } else if (expression === 'angry') {
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread, eyeY, r * 0.17, 0, Math.PI * 2);
+    ctx.arc(eyeSpread, eyeY, r * 0.17, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread, eyeY + 0.6, r * 0.085, 0, Math.PI * 2);
+    ctx.arc(eyeSpread, eyeY + 0.6, r * 0.085, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Steep V-shaped angry eyebrows
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-eyeSpread - 5, eyeY - 5.5);
+    ctx.lineTo(-eyeSpread + 4, eyeY - 1.8);
+    ctx.moveTo(eyeSpread + 5, eyeY - 5.5);
+    ctx.lineTo(eyeSpread - 4, eyeY - 1.8);
+    ctx.stroke();
+
+    // Jagged fierce mouth
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.34, r * 0.34);
+    ctx.lineTo(-r * 0.12, r * 0.24);
+    ctx.lineTo(r * 0.12, r * 0.36);
+    ctx.lineTo(r * 0.34, r * 0.26);
+    ctx.stroke();
+  } else {
+    // Scared expression
+    const jitter = Math.sin(time * 28 + seed) * 0.9;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread + jitter, eyeY, r * 0.21, 0, Math.PI * 2);
+    ctx.arc(eyeSpread - jitter, eyeY, r * 0.21, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#020617';
+    ctx.beginPath();
+    ctx.arc(-eyeSpread + jitter, eyeY + 0.4, r * 0.065, 0, Math.PI * 2);
+    ctx.arc(eyeSpread - jitter, eyeY + 0.4, r * 0.065, 0, Math.PI * 2);
+    ctx.fill();
+
+    // High worried brows
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-eyeSpread - 4, eyeY - 6.5);
+    ctx.lineTo(-eyeSpread + 3.5, eyeY - 8);
+    ctx.moveTo(eyeSpread - 3.5, eyeY - 8);
+    ctx.lineTo(eyeSpread + 4, eyeY - 6.5);
+    ctx.stroke();
+
+    // Wide open "O" scared mouth
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.35, r * 0.18, r * 0.23, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+export function renderEventBestiaryPreview(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  eventId: CodexEventId,
+  time: number
+): void {
+  ctx.clearRect(0, 0, width, height);
+
+  // Base dark space canvas
+  let bgTop = '#120627';
+  let bgBottom = '#06020e';
+
+  if (eventId === 'gravidade_alterada') {
+    const osc = Math.sin(time * 1.45);
+    const lowW = Math.max(0, -osc);
+    const highW = Math.max(0, osc);
+    let topRgb = lerpRgb([19, 10, 46], [10, 51, 107], lowW);
+    topRgb = lerpRgb(topRgb, [104, 17, 34], highW);
+    let botRgb = lerpRgb([7, 2, 16], [6, 25, 56], lowW);
+    botRgb = lerpRgb(botRgb, [43, 6, 13], highW);
+    bgTop = rgbStr(topRgb);
+    bgBottom = rgbStr(botRgb);
+  } else if (eventId === 'tempestade_solar') {
+    bgTop = '#291505';
+    bgBottom = '#0b0402';
+  } else if (eventId === 'chuva_de_meteoros') {
+    bgTop = '#1f0c08';
+    bgBottom = '#07020a';
+  } else if (eventId === 'tempestade_de_areia') {
+    bgTop = '#3b2106';
+    bgBottom = '#140902';
+  }
+
+  const grad = ctx.createLinearGradient(0, 0, 0, height);
+  grad.addColorStop(0, bgTop);
+  grad.addColorStop(1, bgBottom);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle CRT grid
+  ctx.strokeStyle = 'rgba(168, 85, 247, 0.12)';
+  ctx.lineWidth = 1;
+  const step = 28;
+  for (let x = step; x < width; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+  }
+  for (let y = step; y < height; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+
+  if (
+    eventId === 'estrela_vermelha' ||
+    eventId === 'estrela_azul' ||
+    eventId === 'estrela_verde' ||
+    eventId === 'estrela_amarela'
+  ) {
+    const variantMap: Record<
+      'estrela_vermelha' | 'estrela_azul' | 'estrela_verde' | 'estrela_amarela',
+      ShootingStarVariant
+    > = {
+      estrela_vermelha: 'red',
+      estrela_azul: 'blue',
+      estrela_verde: 'green',
+      estrela_amarela: 'yellow',
+    };
+    const variant = variantMap[eventId];
+    const starX = cx + Math.sin(time * 1.5) * 32;
+    const starY = cy + Math.cos(time * 2.1) * 14;
+    const trail: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < 16; i++) {
+      const tBack = time - i * 0.045;
+      trail.push({
+        x: cx + Math.sin(tBack * 1.5) * 32 - i * 6.5,
+        y: cy + Math.cos(tBack * 2.1) * 14 - i * 2.8,
+      });
+    }
+    const previewStar: ShootingStar = {
+      id: 1,
+      variant,
+      x: starX,
+      y: starY,
+      vx: 180,
+      vy: 70,
+      radius: 24,
+      rotation: time * 2.8,
+      life: 5,
+      maxLife: 5,
+      trail,
+    };
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1.45, 1.45);
+    ctx.translate(-cx, -cy);
+    drawShootingStar(ctx, previewStar, time);
+    ctx.restore();
+    return;
+  }
+
+  if (eventId === 'gravidade_alterada') {
+    const osc = Math.sin(time * 1.45);
+    const isLight = osc < 0;
+    const accent = isLight ? '#38bdf8' : '#f43f5e';
+
+    // Floating directional gravity arrows
+    for (let i = 0; i < 6; i++) {
+      const colX = width * (0.16 + i * 0.135);
+      const speed = isLight ? -36 : 56;
+      const rawY = (height * 0.25 * i + time * speed) % height;
+      const ay = rawY < 0 ? rawY + height : rawY;
+      ctx.save();
+      ctx.translate(colX, ay);
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      if (isLight) {
+        ctx.moveTo(0, 10);
+        ctx.lineTo(0, -10);
+        ctx.moveTo(-6, -4);
+        ctx.lineTo(0, -10);
+        ctx.lineTo(6, -4);
+      } else {
+        ctx.moveTo(0, -10);
+        ctx.lineTo(0, 10);
+        ctx.moveTo(-6, 4);
+        ctx.lineTo(0, 10);
+        ctx.lineTo(6, 4);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Center pulsing gravity core
+    const bounceOffset = isLight
+      ? -Math.abs(Math.sin(time * 2.6)) * 34
+      : Math.abs(Math.sin(time * 4.4)) * 12;
+    ctx.save();
+    ctx.translate(cx, cy + 12 + bounceOffset);
+    ctx.fillStyle = isLight ? 'rgba(56, 189, 248, 0.22)' : 'rgba(244, 63, 94, 0.24)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  if (eventId === 'tempestade_solar') {
+    // Golden solar aurora waves & rising 2x XP orbs
+    const aurora = ctx.createRadialGradient(cx, height * 0.15, 10, cx, height * 0.25, width * 0.65);
+    aurora.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+    aurora.addColorStop(0.5, 'rgba(249, 115, 22, 0.22)');
+    aurora.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = aurora;
+    ctx.fillRect(0, 0, width, height);
+
+    for (let i = 0; i < 3; i++) {
+      ctx.strokeStyle = `rgba(251, 191, 36, ${(0.28 + i * 0.1).toFixed(2)})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let x = 0; x <= width; x += 12) {
+        const y =
+          cy - 12 + i * 24 + Math.sin(x * 0.025 + time * 2.5 + i * 1.4) * 14;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < 8; i++) {
+      const ox = width * (0.14 + i * 0.105);
+      const oy = height - ((time * 48 + i * 37) % (height + 20));
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(ox, oy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+      ctx.beginPath();
+      ctx.arc(ox, oy, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 26px ui-monospace, SFMono-Regular, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('2x XP', cx, cy + 4);
+    return;
+  }
+
+  if (eventId === 'tempestade_de_areia') {
+    const desertWash = ctx.createLinearGradient(0, 0, width, height);
+    desertWash.addColorStop(0, 'rgba(217, 119, 6, 0.25)');
+    desertWash.addColorStop(0.5, 'rgba(234, 179, 8, 0.18)');
+    desertWash.addColorStop(1, 'rgba(180, 83, 9, 0.28)');
+    ctx.fillStyle = desertWash;
+    ctx.fillRect(0, 0, width, height);
+
+    // Sweeping horizontal desert wind streaks & sand grains
+    ctx.lineCap = 'round';
+    for (let s = 0; s < 12; s++) {
+      const speed = 210 + (s % 4) * 75;
+      const sx =
+        (((s * 97 - time * speed) % (width + 180)) + (width + 180)) %
+          (width + 180) -
+        90;
+      const sy = 22 + ((s * 43 + Math.sin(time * 2.4 + s) * 14) % Math.max(80, height - 44));
+      const len = 46 + (s % 3) * 28;
+      ctx.strokeStyle =
+        s % 2 === 0
+          ? 'rgba(253, 224, 71, 0.42)'
+          : 'rgba(245, 158, 11, 0.45)';
+      ctx.lineWidth = 2.2 + (s % 2);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + len, sy + 6);
+      ctx.stroke();
+    }
+
+    // Center inverted-controls emblem (opposing horizontal arrows in warm amber ring)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = 'rgba(120, 53, 15, 0.72)';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    // Top arrow pointing left
+    ctx.moveTo(16, -9);
+    ctx.lineTo(-16, -9);
+    ctx.moveTo(-9, -15);
+    ctx.lineTo(-16, -9);
+    ctx.lineTo(-9, -3);
+    // Bottom arrow pointing right
+    ctx.moveTo(-16, 9);
+    ctx.lineTo(16, 9);
+    ctx.moveTo(9, 3);
+    ctx.lineTo(16, 9);
+    ctx.lineTo(9, 15);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // chuva_de_meteoros: show danger lanes + 4 meteors with the 4 expressions
+  const groundY = height - 24;
+  ctx.fillStyle = 'rgba(249, 115, 22, 0.25)';
+  ctx.fillRect(0, groundY, width, 24);
+  ctx.strokeStyle = '#fb923c';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, groundY);
+  ctx.lineTo(width, groundY);
+  ctx.stroke();
+
+  const expressions: Array<'happy' | 'sad' | 'angry' | 'scared'> = [
+    'happy',
+    'sad',
+    'angry',
+    'scared',
+  ];
+  for (let i = 0; i < 4; i++) {
+    const mx = width * (0.17 + i * 0.22);
+    const fallCycle = (time * 0.65 + i * 0.25) % 1;
+    const my = 34 + fallCycle * (groundY - 62);
+
+    // Warning lane
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+    ctx.fillRect(mx - 15, 0, 30, groundY);
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.45)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(mx, 0);
+    ctx.lineTo(mx, groundY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Ground ellipse
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.8)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(mx, groundY, 18, 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Falling meteor with expression
+    const dummyDrop: Projectile = {
+      id: i + 10,
+      kind: 'event_meteor_rain',
+      fromPlayer: false,
+      x: mx,
+      y: my,
+      vx: 0,
+      vy: 400,
+      radius: 19,
+      damage: 12,
+      pierceLeft: 0,
+      life: 2,
+      maxLife: 2,
+      angle: time * (i % 2 === 0 ? 2.4 : -2.4),
+      meteorExpression: expressions[i],
+      trail: [],
+    };
+    drawProjectile(ctx, dummyDrop, time);
+  }
 }
 

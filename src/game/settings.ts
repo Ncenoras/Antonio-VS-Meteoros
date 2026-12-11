@@ -18,6 +18,8 @@ import {
 export interface GameSettings {
   masterVolume: number; // 0..1
   masterMuted: boolean;
+  musicVolume: number; // 0..1 (Volume da música)
+  musicMuted: boolean;
   sfxVolume: number; // 0..1 (Volume in game)
   sfxMuted: boolean;
   uiVolume: number; // 0..1 (Volume da UI)
@@ -31,6 +33,8 @@ export interface GameSettings {
 export const DEFAULT_SETTINGS: GameSettings = {
   masterVolume: 0.8,
   masterMuted: false,
+  musicVolume: 0.7,
+  musicMuted: false,
   sfxVolume: 0.85,
   sfxMuted: false,
   uiVolume: 0.85,
@@ -68,6 +72,11 @@ export function loadSettings(): GameSettings {
         typeof parsed.masterMuted === 'boolean'
           ? parsed.masterMuted
           : DEFAULT_SETTINGS.masterMuted,
+      musicVolume: clamp01(parsed.musicVolume, DEFAULT_SETTINGS.musicVolume),
+      musicMuted:
+        typeof parsed.musicMuted === 'boolean'
+          ? parsed.musicMuted
+          : DEFAULT_SETTINGS.musicMuted,
       sfxVolume: clamp01(parsed.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
       sfxMuted:
         typeof parsed.sfxMuted === 'boolean'
@@ -117,7 +126,10 @@ export interface ExportedSavePayload extends SaveCoreData {
   checksum: string;
 }
 
-function computeSaveChecksum(core: SaveCoreData): string {
+function computeSaveChecksum(
+  core: SaveCoreData,
+  includeMusicInChecksum = true
+): string {
   const sortedUpgrades: Record<string, number> = {};
   for (const key of Object.keys(core.upgrades).sort()) {
     sortedUpgrades[key] = core.upgrades[key];
@@ -133,6 +145,12 @@ function computeSaveChecksum(core: SaveCoreData): string {
     settings: {
       masterVolume: core.settings.masterVolume,
       masterMuted: core.settings.masterMuted,
+      ...(includeMusicInChecksum
+        ? {
+            musicVolume: core.settings.musicVolume,
+            musicMuted: core.settings.musicMuted,
+          }
+        : {}),
       sfxVolume: core.settings.sfxVolume,
       sfxMuted: core.settings.sfxMuted,
       uiVolume: core.settings.uiVolume,
@@ -382,9 +400,39 @@ export function importSaveString(rawInput: string): {
     };
   }
 
+  const hasMusicSettings =
+    s.musicVolume !== undefined || s.musicMuted !== undefined;
+  if (hasMusicSettings) {
+    if (
+      typeof s.musicVolume !== 'number' ||
+      !Number.isFinite(s.musicVolume) ||
+      s.musicVolume < 0 ||
+      s.musicVolume > 1
+    ) {
+      return {
+        ok: false,
+        verifiedSteps,
+        error: 'Etapa 4/5 falhou: valor de volume inválido (musicVolume).',
+      };
+    }
+    if (typeof s.musicMuted !== 'boolean') {
+      return {
+        ok: false,
+        verifiedSteps,
+        error: 'Etapa 4/5 falhou: configuração booleana inválida (musicMuted).',
+      };
+    }
+  }
+
   const nextSettings: GameSettings = {
     masterVolume: s.masterVolume as number,
     masterMuted: s.masterMuted as boolean,
+    musicVolume: hasMusicSettings
+      ? (s.musicVolume as number)
+      : DEFAULT_SETTINGS.musicVolume,
+    musicMuted: hasMusicSettings
+      ? (s.musicMuted as boolean)
+      : DEFAULT_SETTINGS.musicMuted,
     sfxVolume: s.sfxVolume as number,
     sfxMuted: s.sfxMuted as boolean,
     uiVolume: s.uiVolume as number,
@@ -417,17 +465,22 @@ export function importSaveString(rawInput: string): {
       error: 'Etapa 5/5 falhou: assinatura de integridade ausente.',
     };
   }
-  const expectedChecksum = computeSaveChecksum({
-    appId: SAVE_APP_ID,
-    version: 1,
-    exportedAt: parsed.exportedAt,
-    coins: parsed.coins,
-    upgrades: cleanUpgrades,
-    bestScore: parsed.bestScore,
-    bestWave: parsed.bestWave,
-    settings: nextSettings,
-    ...(hasAchievements ? { achievements: parsed.achievements as AchievementProgressState } : {}),
-  });
+  const expectedChecksum = computeSaveChecksum(
+    {
+      appId: SAVE_APP_ID,
+      version: 1,
+      exportedAt: parsed.exportedAt,
+      coins: parsed.coins,
+      upgrades: cleanUpgrades,
+      bestScore: parsed.bestScore,
+      bestWave: parsed.bestWave,
+      settings: nextSettings,
+      ...(hasAchievements
+        ? { achievements: parsed.achievements as AchievementProgressState }
+        : {}),
+    },
+    hasMusicSettings
+  );
   if (parsed.checksum !== expectedChecksum) {
     return {
       ok: false,

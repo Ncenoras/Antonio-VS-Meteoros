@@ -34,7 +34,8 @@ export type CardIconKey =
   | 'minimize-2'
   | 'heart'
   | 'award'
-  | 'coins';
+  | 'coins'
+  | 'cloud-lightning';
 
 export interface CardDefinition {
   id: string;
@@ -42,6 +43,7 @@ export interface CardDefinition {
   description: string;
   rarity: CardRarity;
   icon: CardIconKey;
+  trioMultiplier?: number;
   apply: (
     stats: PlayerStats,
     player: PlayerState,
@@ -81,6 +83,8 @@ export interface PlayerStats {
   playerScale: number; // 1.0 base -> *0.90 per card
   critKillXpBonus: number; // 0 base -> +0.25 per card
   coinMultiplier: number; // 1.0 base -> +0.10 per card
+  chainLightningChance: number; // 0.0 base -> +0.10 per Descarga em Cadeia card
+  chainLightningRays: number; // 0 base -> +1 ray per Descarga em Cadeia card
 }
 
 export interface PlayerState {
@@ -119,7 +123,8 @@ export type EnemyType =
   | 'mesossiderito'
   | 'enstatito'
   | 'eucrito'
-  | 'diogenito';
+  | 'diogenito'
+  | 'bolido';
 
 export interface Enemy {
   id: number;
@@ -153,6 +158,8 @@ export interface Enemy {
   cloakAlpha?: number;
   markedTimer?: number;
   spawnInvulnTimer?: number;
+  paralyzeTimer?: number;
+  explodeY?: number;
 }
 
 export type BossType =
@@ -162,7 +169,24 @@ export type BossType =
   | 'chelyabinsk'
   | 'ensisheim'
   | 'willamette'
-  | 'barringer';
+  | 'barringer'
+  | 'allende';
+
+export interface AllendePiece {
+  id: number;
+  ox: number;
+  oy: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  rotation: number;
+  seed: number;
+  state: 'united' | 'hover' | 'telegraph' | 'falling' | 'grounded' | 'rising';
+  timer: number;
+  hitPlayer?: boolean;
+}
 
 export interface Boss {
   id: number;
@@ -235,11 +259,20 @@ export interface Boss {
   barringerDiveVx?: number;
   barringerDiveVy?: number;
   barringerNextAttack?: 'cactus' | 'dive' | 'sandstorm';
+  allendeState?: 'patrol' | 'boomerang_burst' | 'splitting' | 'dropping' | 'reuniting';
+  allendeTimer?: number;
+  allendeSubTimer?: number;
+  allendeDropIndex?: number;
+  allendeNextAttack?: 'boomerang' | 'split';
+  allendePieces?: AllendePiece[];
   markedTimer?: number;
 }
 
+export type ShootingStarVariant = 'red' | 'blue' | 'green' | 'yellow';
+
 export interface ShootingStar {
   id: number;
+  variant: ShootingStarVariant;
   x: number;
   y: number;
   vx: number;
@@ -272,7 +305,10 @@ export type ProjectileKind =
   | 'willamette_smoke_drop'
   | 'willamette_scrap'
   | 'barringer_cactus'
-  | 'barringer_thorn';
+  | 'barringer_thorn'
+  | 'event_meteor_rain'
+  | 'bolido_light'
+  | 'allende_meteorite';
 
 export interface Projectile {
   id: number;
@@ -295,6 +331,7 @@ export interface Projectile {
   bounceVy?: number;
   bouncesLeft?: number;
   scrapVariant?: 'bolt' | 'nail' | 'nut';
+  meteorExpression?: 'happy' | 'sad' | 'angry' | 'scared';
   telegraphTimer?: number;
   telegraphDuration?: number;
   facing?: 1 | -1;
@@ -305,6 +342,8 @@ export interface Projectile {
   sizeScale?: number;
   isOvercharged?: boolean;
   homingTargetId?: number;
+  boomerangReturnDelay?: number;
+  boomerangReturning?: boolean;
   trail: Array<{ x: number; y: number }>;
 }
 
@@ -408,6 +447,35 @@ export interface HudSnapshot {
     visible: boolean;
   } | null;
   controlsInverted?: boolean;
+  waveEvent?: ActiveWaveEventSnapshot | null;
+  waveTimeline: WaveTimelineNode[];
+}
+
+export type WaveEventType =
+  | 'gravity_shift'
+  | 'solar_storm'
+  | 'meteor_rain'
+  | 'sandstorm';
+export type GravityEventVariant = 'low' | 'high' | 'oscillating';
+
+export interface WaveTimelineNode {
+  wave: number;
+  offset: -2 | -1 | 0 | 1 | 2;
+  exists: boolean;
+  isCurrent: boolean;
+  isBoss: boolean;
+  eventType: WaveEventType | null;
+  gravityVariant?: GravityEventVariant;
+  shootingStarVariant: ShootingStarVariant | null;
+  newMeteorName?: string | null;
+}
+
+export interface ActiveWaveEventSnapshot {
+  type: WaveEventType;
+  label: string;
+  detail: string;
+  gravityVariant?: GravityEventVariant;
+  gravityTint?: number;
 }
 
 export interface RunSummary {

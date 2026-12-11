@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Activity,
   Award,
-  ChevronDown,
-  ChevronUp,
+  Crosshair,
+  HeartPulse,
   Home,
   Layers,
   Play,
   RotateCcw,
   Settings,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { CARD_BY_ID, UPGRADE_CARDS } from '../game/cards';
 import {
@@ -28,10 +30,10 @@ import { FichaToken } from './FichaToken';
 interface PauseModalProps {
   wave: number;
   level: number;
-  stats: PlayerStats;
   acquiredCards: Record<string, number>;
   acquiredFichas: Record<string, boolean>;
   onResume: () => void;
+  onOpenAttributes: () => void;
   onRestart: () => void;
   onOpenSettings: () => void;
   onMainMenu: () => void;
@@ -90,15 +92,14 @@ const RARITY_TILE_STYLES: Record<
 export function PauseModal({
   wave,
   level,
-  stats,
   acquiredCards,
   acquiredFichas,
   onResume,
+  onOpenAttributes,
   onRestart,
   onOpenSettings,
   onMainMenu,
 }: PauseModalProps) {
-  const [showStats, setShowStats] = useState(false);
 
   const sortedUpgrades = useMemo(() => {
     return Object.entries(acquiredCards)
@@ -143,7 +144,7 @@ export function PauseModal({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/78 backdrop-blur-sm px-4 py-8 overflow-y-auto"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/78 backdrop-blur-sm px-4 pt-24 pb-8 overflow-y-auto"
       role="dialog"
       aria-modal="true"
     >
@@ -167,114 +168,12 @@ export function PauseModal({
 
             <button
               type="button"
-              onClick={() => setShowStats((prev) => !prev)}
-              aria-expanded={showStats}
-              className={`flex items-center justify-between w-full py-2.5 px-4 rounded-xl font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap border ${
-                showStats
-                  ? 'bg-sky-950/60 border-sky-500/50 text-sky-200'
-                  : 'bg-slate-800 hover:bg-slate-700 border-transparent text-slate-100'
-              }`}
+              onClick={onOpenAttributes}
+              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap"
             >
-              <span className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-sky-400" />
-                <span>Atributos</span>
-              </span>
-              {showStats ? (
-                <ChevronUp className="w-4 h-4 text-sky-300" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-slate-400" />
-              )}
+              <Activity className="w-4 h-4 text-sky-400" />
+              <span>Atributos</span>
             </button>
-
-            {showStats && (
-              <div className="animate-tab-in bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 text-left text-xs text-slate-300 space-y-1.5">
-                <div className="font-display font-bold text-xs text-sky-300 pb-1 border-b border-slate-800">
-                  Atributos de Antonio
-                </div>
-                <div className="grid grid-cols-2 gap-y-1 gap-x-2 font-mono-tabular">
-                  <span className="text-slate-400">Dano Base:</span>
-                  <span className="text-right text-slate-100">{stats.damage}</span>
-
-                  <span className="text-slate-400">Cadência:</span>
-                  <span className="text-right text-slate-100">
-                    {Math.round(stats.fireRateMultiplier * 100)}%
-                  </span>
-
-                  <span className="text-slate-400">Velocidade:</span>
-                  <span className="text-right text-slate-100">
-                    {Math.round(stats.moveSpeedMultiplier * 100)}%
-                  </span>
-
-                  <span className="text-slate-400">Perfuração:</span>
-                  <span className="text-right text-slate-100">
-                    {Number(stats.pierce.toFixed(2)).toLocaleString('pt-BR')}
-                  </span>
-
-                  <span className="text-slate-400">Chance Crítica:</span>
-                  <span className="text-right text-slate-100">
-                    {Number((stats.critChance * 100).toFixed(1)).toLocaleString(
-                      'pt-BR'
-                    )}
-                    %
-                  </span>
-
-                  <span className="text-slate-400">Dano Crítico:</span>
-                  <span className="text-right text-slate-100">
-                    +
-                    {Number(
-                      (stats.critBonusDamage * 100).toFixed(1)
-                    ).toLocaleString('pt-BR')}
-                    %
-                  </span>
-
-                  <span className="text-slate-400">Estilhaços:</span>
-                  <span className="text-right text-slate-100">
-                    {stats.shrapnelCount} balas
-                  </span>
-
-                  <span className="text-slate-400">Pulos no Ar:</span>
-                  <span className="text-right text-slate-100">
-                    {Number(stats.extraAirJumps.toFixed(2)).toLocaleString(
-                      'pt-BR'
-                    )}
-                  </span>
-
-                  <span className="text-slate-400">Incineração:</span>
-                  <span className="text-right text-slate-100">
-                    {stats.burnStacks > 0
-                      ? `${Number(
-                          (stats.damage * 0.5 * stats.burnStacks).toFixed(1)
-                        ).toLocaleString('pt-BR')}/s`
-                      : '0/s'}
-                  </span>
-
-                  <span className="text-slate-400">Robôzinhos:</span>
-                  <span className="text-right text-slate-100">
-                    {stats.droneCount}
-                    {acquiredFichas['robozinho_guardiao']
-                      ? ' (100%)'
-                      : stats.droneDamageMultiplier > 1
-                        ? ` (${Math.round(50 * stats.droneDamageMultiplier)}%)`
-                        : ''}
-                  </span>
-
-                  <span className="text-slate-400">Tam. Projétil:</span>
-                  <span className="text-right text-slate-100">
-                    {Math.round(stats.projectileSizeMultiplier * 100)}%
-                  </span>
-
-                  <span className="text-slate-400">Tam. Antonio:</span>
-                  <span className="text-right text-slate-100">
-                    {Math.round(stats.playerScale * 100)}%
-                  </span>
-
-                  <span className="text-slate-400">Bônus Moedas:</span>
-                  <span className="text-right text-amber-300">
-                    {Math.round(stats.coinMultiplier * 100)}%
-                  </span>
-                </div>
-              </div>
-            )}
 
             <button
               type="button"
@@ -468,6 +367,366 @@ export function PauseModal({
               </div>
             )}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface AttributesModalProps {
+  wave: number;
+  level: number;
+  hp: number;
+  maxHp: number;
+  stats: PlayerStats;
+  acquiredFichas: Record<string, boolean>;
+  nextUpgradeRareBonus: number;
+  nextUpgradeEpicBonus: number;
+  onClose: () => void;
+}
+
+const formatPt = (value: number, maxDecimals = 1) =>
+  Number(value.toFixed(maxDecimals)).toLocaleString('pt-BR', {
+    maximumFractionDigits: maxDecimals,
+  });
+
+export function AttributesModal({
+  wave,
+  level,
+  hp,
+  maxHp,
+  stats,
+  acquiredFichas,
+  nextUpgradeRareBonus,
+  nextUpgradeEpicBonus,
+  onClose,
+}: AttributesModalProps) {
+  const epicProb = Math.min(
+    0.45,
+    0.05 + stats.epicChanceBonus + nextUpgradeEpicBonus
+  );
+  const rareRaw = Math.min(
+    0.65,
+    0.18 + stats.rareChanceBonus + nextUpgradeRareBonus
+  );
+  const rareProb = Math.min(rareRaw, Math.max(0, 1 - epicProb));
+  const commonProb = Math.max(0, 1 - epicProb - rareProb);
+
+  const commonPct = commonProb * 100;
+  const rarePct = rareProb * 100;
+  const epicPct = epicProb * 100;
+
+  const waveHealTotal =
+    stats.waveHealPercent + (acquiredFichas['blindagem_estelar'] ? 0.04 : 0);
+
+  const cardChoicesTotal = 3 + stats.cardChoicesBonus;
+  const hasNextLevelLuckBonus =
+    nextUpgradeRareBonus > 0 || nextUpgradeEpicBonus > 0;
+
+  const combatRows: Array<{ label: string; value: string; accent?: string }> = [
+    { label: 'Dano Base', value: `${formatPt(stats.damage)}` },
+    {
+      label: 'Cadência de Tiro',
+      value: `${Math.round(stats.fireRateMultiplier * 100)}%`,
+    },
+    {
+      label: 'Vel. do Projétil',
+      value: `${Math.round(stats.projectileSpeedMultiplier * 100)}%`,
+    },
+    {
+      label: 'Tam. do Projétil',
+      value: `${Math.round(stats.projectileSizeMultiplier * 100)}%`,
+    },
+    { label: 'Perfuração', value: formatPt(stats.pierce, 2) },
+    {
+      label: 'Chance Crítica',
+      value: `${formatPt(stats.critChance * 100)}%`,
+    },
+    {
+      label: 'Dano Crítico',
+      value: `+${formatPt(stats.critBonusDamage * 100)}%`,
+    },
+    {
+      label: 'Estilhaços',
+      value: `${Math.round(stats.shrapnelCount)} balas`,
+    },
+    {
+      label: 'Incineração',
+      value:
+        stats.burnStacks > 0
+          ? `${formatPt(stats.damage * 0.5 * stats.burnStacks)}/s`
+          : '0/s',
+      accent: stats.burnStacks > 0 ? 'text-orange-300' : undefined,
+    },
+    {
+      label: 'Descarga em Cadeia',
+      value:
+        stats.chainLightningChance > 0
+          ? `${Math.round(stats.chainLightningChance * 100)}% (${Math.round(
+              stats.chainLightningRays
+            )} ${Math.round(stats.chainLightningRays) === 1 ? 'raio' : 'raios'})`
+          : '0%',
+      accent: stats.chainLightningChance > 0 ? 'text-cyan-300' : undefined,
+    },
+    {
+      label: 'Robôzinhos',
+      value: `${stats.droneCount}${
+        acquiredFichas['robozinho_guardiao']
+          ? ' (100%)'
+          : stats.droneCount > 0 && stats.droneDamageMultiplier > 1
+            ? ` (${Math.round(50 * stats.droneDamageMultiplier)}%)`
+            : stats.droneCount > 0
+              ? ' (50%)'
+              : ''
+      }`,
+    },
+  ];
+
+  const survivalRows: Array<{ label: string; value: string; accent?: string }> =
+    [
+      {
+        label: 'Vida (HP)',
+        value: `${Math.max(0, Math.ceil(hp))} / ${Math.round(maxHp)}`,
+        accent: 'text-rose-300',
+      },
+      {
+        label: 'Cura por Onda',
+        value: `${formatPt(waveHealTotal * 100)}%`,
+        accent: waveHealTotal > 0 ? 'text-emerald-300' : undefined,
+      },
+      {
+        label: 'Vel. Movimento',
+        value: `${Math.round(stats.moveSpeedMultiplier * 100)}%`,
+      },
+      {
+        label: 'Altura do Pulo',
+        value: `${Math.round(stats.jumpHeightMultiplier * 100)}%`,
+      },
+      {
+        label: 'Pulos no Ar',
+        value: formatPt(stats.extraAirJumps, 2),
+      },
+      {
+        label: 'Tam. de Antonio',
+        value: `${Math.round(stats.playerScale * 100)}%`,
+      },
+    ];
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/82 backdrop-blur-sm px-4 py-8 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="attributes-modal-title"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden my-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 px-6 py-4 bg-slate-950/70 border-b border-slate-800">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-300 flex items-center justify-center shrink-0">
+              <Activity className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2
+                id="attributes-modal-title"
+                className="font-display font-bold text-lg text-slate-50 truncate"
+              >
+                Atributos de Antonio
+              </h2>
+              <p className="font-mono-tabular text-xs text-slate-400">
+                Onda {wave} · Nível {level}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar atributos"
+            className="w-9 h-9 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-slate-50 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Content */}
+        <div className="p-5 sm:p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+          {/* Card Rarity Chances & Economy */}
+          <section className="rounded-xl bg-slate-950/70 border border-slate-800/90 p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-purple-300" />
+                <h3 className="font-display font-bold text-sm text-slate-100">
+                  Cartas, Sorte & Economia
+                </h3>
+              </div>
+              {hasNextLevelLuckBonus && (
+                <span className="text-[11px] font-mono-tabular font-semibold text-amber-300">
+                  Bônus ativo no próx. nível
+                </span>
+              )}
+            </div>
+
+            {/* Rarity Drop Chances */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span>Chance por carta ao subir de nível</span>
+                <span className="font-mono-tabular text-slate-300">
+                  {formatPt(cardChoicesTotal, 2)}{' '}
+                  {cardChoicesTotal === 1 ? 'opção' : 'opções'} por nível
+                </span>
+              </div>
+
+              <div className="h-2.5 w-full rounded-full overflow-hidden bg-slate-900 border border-slate-800 flex">
+                <div
+                  className="bg-sky-400 transition-all duration-300"
+                  style={{ width: `${commonPct}%` }}
+                  title={`Comum: ${formatPt(commonPct)}%`}
+                />
+                <div
+                  className="bg-orange-400 transition-all duration-300"
+                  style={{ width: `${rarePct}%` }}
+                  title={`Rara: ${formatPt(rarePct)}%`}
+                />
+                <div
+                  className="bg-purple-400 transition-all duration-300"
+                  style={{ width: `${epicPct}%` }}
+                  title={`Épica: ${formatPt(epicPct)}%`}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5 pt-0.5">
+                <div className="rounded-lg bg-sky-950/45 border border-sky-500/35 px-3 py-2">
+                  <div className="text-[11px] font-semibold text-sky-300">
+                    Comum
+                  </div>
+                  <div className="font-mono-tabular text-sm font-bold text-slate-50">
+                    {formatPt(commonPct)}%
+                  </div>
+                </div>
+                <div className="rounded-lg bg-orange-950/45 border border-orange-500/35 px-3 py-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-semibold text-orange-300">
+                      Rara
+                    </span>
+                    {nextUpgradeRareBonus > 0 && (
+                      <span className="font-mono-tabular text-[10px] text-amber-300">
+                        +{formatPt(nextUpgradeRareBonus * 100, 0)}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono-tabular text-sm font-bold text-slate-50">
+                    {formatPt(rarePct)}%
+                  </div>
+                </div>
+                <div className="rounded-lg bg-purple-950/45 border border-purple-500/35 px-3 py-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-semibold text-purple-300">
+                      Épica
+                    </span>
+                    {nextUpgradeEpicBonus > 0 && (
+                      <span className="font-mono-tabular text-[10px] text-amber-300">
+                        +{formatPt(nextUpgradeEpicBonus * 100, 0)}%
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono-tabular text-sm font-bold text-slate-50">
+                    {formatPt(epicPct)}%
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-slate-800/80 text-xs">
+              <div className="flex items-center justify-between sm:flex-col sm:items-start gap-0.5 bg-slate-900/65 rounded-lg px-3 py-2 border border-slate-800/70">
+                <span className="text-slate-400">Ganho de XP</span>
+                <span className="font-mono-tabular font-bold text-sky-200">
+                  {Math.round(stats.xpMultiplier * 100)}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between sm:flex-col sm:items-start gap-0.5 bg-slate-900/65 rounded-lg px-3 py-2 border border-slate-800/70">
+                <span className="text-slate-400">XP Abate Crítico</span>
+                <span className="font-mono-tabular font-bold text-emerald-300">
+                  +{Math.round(stats.critKillXpBonus * 100)}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between sm:flex-col sm:items-start gap-0.5 bg-slate-900/65 rounded-lg px-3 py-2 border border-slate-800/70">
+                <span className="text-slate-400">Bônus Moedas</span>
+                <span className="font-mono-tabular font-bold text-amber-300">
+                  {Math.round(stats.coinMultiplier * 100)}%
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* Combat & Survival Columns */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <section className="rounded-xl bg-slate-950/70 border border-slate-800/90 p-4 space-y-2.5">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-800">
+                <Crosshair className="w-4 h-4 text-sky-400" />
+                <h3 className="font-display font-bold text-sm text-slate-100">
+                  Combate
+                </h3>
+              </div>
+              <div className="space-y-1.5 text-xs font-mono-tabular">
+                {combatRows.map((row) => (
+                  <div
+                    key={row.label}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span className="font-sans text-slate-400">
+                      {row.label}
+                    </span>
+                    <span
+                      className={`font-semibold ${row.accent ?? 'text-slate-100'}`}
+                    >
+                      {row.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="rounded-xl bg-slate-950/70 border border-slate-800/90 p-4 space-y-2.5">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-800">
+                <HeartPulse className="w-4 h-4 text-rose-400" />
+                <h3 className="font-display font-bold text-sm text-slate-100">
+                  Sobrevivência & Mobilidade
+                </h3>
+              </div>
+              <div className="space-y-1.5 text-xs font-mono-tabular">
+                {survivalRows.map((row) => (
+                  <div
+                    key={row.label}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <span className="font-sans text-slate-400">
+                      {row.label}
+                    </span>
+                    <span
+                      className={`font-semibold ${row.accent ?? 'text-slate-100'}`}
+                    >
+                      {row.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3.5 bg-slate-950/70 border-t border-slate-800 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors cursor-pointer"
+          >
+            Fechar
+          </button>
         </div>
       </div>
     </div>

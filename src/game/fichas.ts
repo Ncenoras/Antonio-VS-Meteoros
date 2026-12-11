@@ -14,7 +14,7 @@ export const COMMON_FICHAS: FichaDefinition[] = [
   {
     cardId: 'gatilho_relampago',
     name: 'Frenesi de Disparo',
-    description: 'Ao destruir um inimigo, dobra a cadência de tiro por 1 segundo.',
+    description: 'Ao destruir um inimigo, dobra a cadência de tiro por 0,5 segundo.',
     rarity: 'comum',
     icon: 'zap',
   },
@@ -35,9 +35,9 @@ export const COMMON_FICHAS: FichaDefinition[] = [
   },
   {
     cardId: 'nucleo_sobrecarregado',
-    name: 'Descarga em Cadeia',
+    name: 'Pulso Destruidor',
     description:
-      'A cada 5º disparo, lança um laser sobrecarregado que salta raios para até 2 inimigos próximos (60% do dano) ou causa +25% em alvos isolados.',
+      'Ao acertar um inimigo ou chefe com vida atual maior que o dano base de Antonio, cada disparo tem 20% de chance de causar o dobro do dano.',
     rarity: 'comum',
     icon: 'crosshair',
   },
@@ -178,6 +178,14 @@ export const EPIC_FICHAS: FichaDefinition[] = [
       'Ao destruir 3 inimigos seguidos com dano crítico, uma estrela cadente aparece.',
     rarity: 'epica',
     icon: 'award',
+  },
+  {
+    cardId: 'descarga_em_cadeia',
+    name: 'Arco Paralisante',
+    description:
+      'Os raios da Descarga em Cadeia deixam os inimigos atingidos paralisados por 0,5 segundo, interrompendo movimentos e ataques.',
+    rarity: 'epica',
+    icon: 'cloud-lightning',
   },
 ];
 

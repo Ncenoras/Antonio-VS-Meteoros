@@ -161,39 +161,46 @@ const CARD_META: Record<string, Omit<CardBestiaryMeta, 'rarityLabel'>> = {
     loreAndTactics:
       'Condensador de plasma que cristaliza o excesso de impacto crítico em experiência direta, acelerando drasticamente os níveis em builds de acerto crítico.',
   },
+  descarga_em_cadeia: {
+    baseChance: 'Baixa (Pool Épica · 5% base)',
+    stackingRule:
+      'Adiciona +10% de chance de laser sobrecarregado (até 100%) e +1 salto de raio adicional (50% do dano base por salto). Em um Trio, o bônus dobra para +20% de chance e +2 raios.',
+    loreAndTactics:
+      'Capacitor de arco voltaico acoplado ao canhão de Antonio. Lasers sobrecarregados descarregam raios em cadeia de um meteoro para o próximo em grupos densos; com a ficha Arco Paralisante, cada inimigo atingido pelo raio ainda fica paralisado por 0,5 segundo.',
+  },
   estrela_restauracao: {
-    baseChance: 'Estrela Cadente (2 opções aleatórias)',
-    stackingRule: 'Concedida ao acertar uma Estrela Cadente. Restaura 20% da vida máxima.',
+    baseChance: 'Estrela Cadente Vermelha (Vida) ou Amarela',
+    stackingRule: 'Concedida ao acertar uma Estrela Cadente Vermelha ou Amarela. Restaura 20% da vida máxima.',
     loreAndTactics:
       'Poeira luminosa de cometa convertida em energia reparadora instantânea para estabilizar a base no meio da onda.',
   },
   estrela_vitalidade: {
-    baseChance: 'Estrela Cadente (2 opções aleatórias)',
-    stackingRule: 'Concedida ao acertar uma Estrela Cadente. Soma +10% à vida máxima atual.',
+    baseChance: 'Estrela Cadente Vermelha (Vida) ou Amarela',
+    stackingRule: 'Concedida ao acertar uma Estrela Cadente Vermelha ou Amarela. Soma +10% à vida máxima atual.',
     loreAndTactics:
-      'Fragmento de estrela dourada que fortalece a carapaça energética da base para resistir aos impactos dos chefes.',
+      'Fragmento de estrela escarlate que fortalece a carapaça energética da base para resistir aos impactos dos chefes.',
   },
   estrela_raridade: {
-    baseChance: 'Estrela Cadente (2 opções aleatórias)',
-    stackingRule: 'Concedida ao acertar uma Estrela Cadente. Soma +6% de chance de cartas Raras.',
+    baseChance: 'Estrela Cadente Azul (Sorte) ou Amarela',
+    stackingRule: 'Concedida ao acertar uma Estrela Cadente Azul ou Amarela. Soma +6% de chance de cartas Raras.',
     loreAndTactics:
       'Um presságio cósmico favorável que sintoniza o arsenal de Antonio com cartas laranjas nos próximos níveis.',
   },
   estrela_epica: {
-    baseChance: 'Estrela Cadente (2 opções aleatórias)',
-    stackingRule: 'Concedida ao acertar uma Estrela Cadente. Soma +4% de chance de cartas Épicas.',
+    baseChance: 'Estrela Cadente Azul (Sorte) ou Amarela',
+    stackingRule: 'Concedida ao acertar uma Estrela Cadente Azul ou Amarela. Soma +4% de chance de cartas Épicas.',
     loreAndTactics:
       'Centelha de supernova raríssima que aumenta as chances de encontrar protótipos roxos ao subir de nível.',
   },
   estrela_fortuna: {
-    baseChance: 'Estrela Cadente (2 opções aleatórias)',
-    stackingRule: 'Concedida ao acertar uma Estrela Cadente. Soma +10% às moedas ganhas ao final da partida.',
+    baseChance: 'Estrela Cadente Verde (Passivos) ou Amarela',
+    stackingRule: 'Concedida ao acertar uma Estrela Cadente Verde ou Amarela. Soma +10% às moedas ganhas ao final da partida.',
     loreAndTactics:
-      'Núcleo dourado de estrela cadente que catalisa recompensas espaciais extras quando Antonio retorna da missão.',
+      'Núcleo luminoso de estrela cadente que catalisa recompensas espaciais extras quando Antonio retorna da missão.',
   },
   estrela_sabedoria: {
-    baseChance: 'Estrela Cadente (2 opções aleatórias)',
-    stackingRule: 'Concedida ao acertar uma Estrela Cadente. Soma +10% aos ganhos de XP.',
+    baseChance: 'Estrela Cadente Verde (Passivos) ou Amarela',
+    stackingRule: 'Concedida ao acertar uma Estrela Cadente Verde ou Amarela. Soma +10% aos ganhos de XP.',
     loreAndTactics:
       'Poeira estelar carregada de conhecimento antigo que acelera a evolução e o desbloqueio de cartas em cada partida.',
   },
@@ -343,11 +350,24 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     accentColor: '#ef4444',
   },
   {
+    id: 'bolido',
+    name: 'Bólido',
+    classification: 'Meteoro',
+    waveAppearance: 'Onda 61+',
+    hp: '14',
+    damage: '20 (Disparos de Luz) · 25 (Contato / Base)',
+    gameplayDescription:
+      'Meteoro super brilhante e extremamente veloz que detona espontaneamente no ar entre 25% e 75% da altura da tela, liberando uma rajada circular de disparos luminosos que causam 20 de dano ao atingir Antonio.',
+    loreDescription:
+      'Fragmentos estelares comprimidos por pressões impossíveis que incendeiam o céu como pequenos sóis em queda livre. Quando o atrito atmosférico atinge o ponto crítico em pleno voo, todo o núcleo se desintegra em feixes ofuscantes de luz para todos os lados.',
+    accentColor: '#fde047',
+  },
+  {
     id: 'hoba',
     name: 'Hoba, A Muralha Plana',
     classification: 'Chefe',
     waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
-    hp: '300 na Onda 10 (dobra a cada 10 ondas)',
+    hp: '300 na Onda 10 (+50% a cada 10 ondas)',
     damage: '15 (Ondas de Choque) · 25 (Esmagamento)',
     gameplayDescription:
       'Flutua diretamente acima de Antonio acompanhando seus passos antes de despencar em queda livre sobre o solo. Ao colidir com a base, dispara ondas sísmicas para os dois lados e sobe novamente.',
@@ -360,7 +380,7 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     name: 'Tunguska, O Impacto Fantasma',
     classification: 'Chefe',
     waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
-    hp: '300 na Onda 10 (dobra a cada 10 ondas)',
+    hp: '300 na Onda 10 (+50% a cada 10 ondas)',
     damage: '12 (Orbes) · 15 (Ondas) · 25 (Contato)',
     gameplayDescription:
       'Move-se em trajetórias em formato de 8 no céu e se teleporta com fade-in/fade-out entre regiões. Dispara rajadas de orbes roxos e envia ondas rochosas espectrais rente ao chão para forçar saltos.',
@@ -383,7 +403,7 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
   },
   {
     id: 'chelyabinsk',
-    name: 'Chelyabinsk, A Flashbang Natural',
+    name: 'Chelyabinsk, O Flashbang Natural',
     classification: 'Chefe',
     waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
     hp: '300 na Onda 10 (+50% a cada 10 ondas)',
@@ -432,5 +452,156 @@ export const METEOR_BESTIARY_ENTRIES: MeteorBestiaryEntry[] = [
     loreDescription:
       'Forjado pela colisão que rasgou uma cratera milenar no coração de um deserto escaldante, Barringer ergueu-se levando dunas, cânions alaranjados e cactos espinhosos incrustados em sua crosta arredondada. Quando desperta sua tempestade de areia, os ventos giram a bússola espacial ao contrário e confundem até os pilotos mais experientes.',
     accentColor: '#eab308',
+  },
+  {
+    id: 'allende',
+    name: 'Allende, O Enxame Fragmentado',
+    classification: 'Chefe',
+    waveAppearance: 'Ondas 10, 20, 30... (Ciclo aleatório)',
+    hp: '300 na Onda 10 (+50% a cada 10 ondas)',
+    damage: '14 (Meteoritos Bumerangue) · 22 (Queda) · 18 (No Chão)',
+    gameplayDescription:
+      'Grande meteoro escuro formado por cinco pedaços unidos, repletos de olhos e bocas espalhados pela crosta. Dispara pequenos meteoritos de longo alcance para todas as direções que retornam em efeito bumerangue para o chefe, e se separa em 5 fragmentos no céu que despencam um a um na direção de Antonio — pisar nos pedaços caídos no chão também causa dano até todos emergirem e se unirem novamente.',
+    loreDescription:
+      'Inspirado no lendário meteorito carbonáceo repleto de inclusões antigas como o próprio sistema solar, Allende nunca foi um corpo único — mas uma colônia consciente de estilhaços sombrios mantida coesa por gravidade abissal. Mesmo quando dividido em fragmentos pelo céu, seus múltiplos olhos e mandíbulas continuam caçando em perfeita sintonia.',
+    accentColor: '#818cf8',
+  },
+];
+
+export type CodexEventId =
+  | 'gravidade_alterada'
+  | 'tempestade_solar'
+  | 'chuva_de_meteoros'
+  | 'tempestade_de_areia'
+  | 'estrela_vermelha'
+  | 'estrela_azul'
+  | 'estrela_verde'
+  | 'estrela_amarela';
+
+export interface EventBestiaryEntry {
+  id: CodexEventId;
+  name: string;
+  classification: 'Evento de Onda' | 'Estrela Cadente';
+  frequency: string;
+  durationOrFormat: string;
+  effectSummary: string;
+  gameplayDescription: string;
+  loreDescription: string;
+  accentColor: string;
+  timelineHint: string;
+}
+
+export const EVENT_BESTIARY_ENTRIES: EventBestiaryEntry[] = [
+  {
+    id: 'gravidade_alterada',
+    name: 'Gravidade Alterada',
+    classification: 'Evento de Onda',
+    frequency: 'A cada 12–17 ondas (nunca em chefes)',
+    durationOrFormat: '1 Onda inteira (3 variações)',
+    effectSummary: 'Pulos leves (0,52x), pesados (1,78x) ou oscilantes',
+    gameplayDescription:
+      'Altera o campo gravitacional de toda a onda em uma de 3 variações: Gravidade Baixa (pulos muito mais altos e flutuantes, céu azulado), Gravidade Alta (pulos pesados e curtos, céu avermelhado) ou Gravidade Oscilante (alterna continuamente entre leve e pesada no decorrer da onda, mudando a cor do céu em tempo real).',
+    loreDescription:
+      'Anomalias magnéticas vindas de anãs brancas próximas distorcem temporariamente a massa ao redor da base orbital, exigindo adaptação imediata no ritmo dos saltos de Antonio.',
+    accentColor: '#a855f7',
+    timelineHint: 'Ícone com brilhinhos brancos na linha do tempo das ondas',
+  },
+  {
+    id: 'tempestade_solar',
+    name: 'Tempestade Solar',
+    classification: 'Evento de Onda',
+    frequency: 'A cada 12–17 ondas (nunca em chefes)',
+    durationOrFormat: '1 Onda inteira',
+    effectSummary: '2x XP em todos os meteoros abatidos',
+    gameplayDescription:
+      'Uma aurora solar dourada toma conta da atmosfera durante toda a onda, dobrando a experiência concedida por todos os meteoros destruídos. Combina perfeitamente com cartas de XP e abates críticos para subir vários níveis rapidamente.',
+    loreDescription:
+      'Erupções solares de alta energia ionizam a poeira espacial deixada pelos meteoros destruídos, transformando cada fragmento em plasma altamente concentrado para o traje de Antonio.',
+    accentColor: '#f97316',
+    timelineHint: 'Ícone com brilhinhos brancos na linha do tempo das ondas',
+  },
+  {
+    id: 'chuva_de_meteoros',
+    name: 'Chuva de Meteoros',
+    classification: 'Evento de Onda',
+    frequency: 'A cada 12–17 ondas (nunca em chefes)',
+    durationOrFormat: '1 Onda inteira · Rajadas contínuas',
+    effectSummary: '12 de dano ao atingir Antonio (aviso no chão)',
+    gameplayDescription:
+      'Durante toda a onda, rajadas de pequenos meteoros expressivos (felizes, tristes, bravos ou assustados) despencam verticalmente do céu. Uma coluna de alerta e um marcador circular no chão indicam exatamente onde cada meteoro vai cair — desviar evita o dano e não prejudica a base.',
+    loreDescription:
+      'Restos de um enxame de meteoroides menores que cruzam a órbita planetária em alta velocidade, brilhando em chamas alaranjadas ao atravessar a atmosfera superior.',
+    accentColor: '#facc15',
+    timelineHint: 'Ícone com brilhinhos brancos na linha do tempo das ondas',
+  },
+  {
+    id: 'tempestade_de_areia',
+    name: 'Tempestade de Areia',
+    classification: 'Evento de Onda',
+    frequency: 'A cada 12–17 ondas (nunca em chefes)',
+    durationOrFormat: '1 Onda inteira',
+    effectSummary: 'Inverte os controles de movimento de Antonio',
+    gameplayDescription:
+      'Uma tempestade de areia dourada varre toda a arena durante a onda inteira, invertendo a direção de movimento de Antonio e o guia abaixo dele exatamente como o ataque de Barringer, até a conclusão da onda.',
+    loreDescription:
+      'Ventos cósmicos carregados de poeira silicatada de crateras distantes distorcem os propulsores direcionais de Antonio por toda uma onda orbital, exigindo reflexos invertidos para desviar dos impactos.',
+    accentColor: '#eab308',
+    timelineHint: 'Ícone com brilhinhos brancos na linha do tempo das ondas',
+  },
+  {
+    id: 'estrela_vermelha',
+    name: 'Estrela Cadente Vermelha',
+    classification: 'Estrela Cadente',
+    frequency: '~1 a cada 3 ondas (ou Ficha Colheita Crítica)',
+    durationOrFormat: '2 escolhas lendárias fixas',
+    effectSummary: 'Upgrades de Vida (Luz Restauradora e Vigor Estelar)',
+    gameplayDescription:
+      'Cruza o céu em diagonal com rastro escarlate. Quando acertada por um disparo aliado, abre a seleção de cartas lendárias focadas em sobrevivência: Luz Restauradora (recupera 20% da vida máxima) e Vigor Estelar (+10% de vida máxima permanente).',
+    loreDescription:
+      'Um núcleo estelar pulsante de hidrogênio rubi cuja energia térmica pode ser canalizada diretamente para reparar e reforçar a blindagem do traje e da base.',
+    accentColor: '#ef4444',
+    timelineHint: 'Ícone de estrela na linha do tempo das ondas',
+  },
+  {
+    id: 'estrela_azul',
+    name: 'Estrela Cadente Azul',
+    classification: 'Estrela Cadente',
+    frequency: '~1 a cada 3 ondas (ou Ficha Colheita Crítica)',
+    durationOrFormat: '2 escolhas lendárias fixas',
+    effectSummary: 'Upgrades de Sorte (Presságio Dourado e Brilho Supernova)',
+    gameplayDescription:
+      'Atravessa o céu em alta velocidade com aura azul-celeste. Ao ser interceptada, oferece duas cartas lendárias voltadas à sorte: Presságio Dourado (+6% de chance de cartas Raras) e Brilho Supernova (+4% de chance de cartas Épicas).',
+    loreDescription:
+      'Fragmento de estrela gigante azul que emite ondas subespaciais capazes de sintonizar o terminal de melhorias de Antonio com equipamentos mais raros e poderosos.',
+    accentColor: '#38bdf8',
+    timelineHint: 'Ícone de estrela na linha do tempo das ondas',
+  },
+  {
+    id: 'estrela_verde',
+    name: 'Estrela Cadente Verde',
+    classification: 'Estrela Cadente',
+    frequency: '~1 a cada 3 ondas (ou Ficha Colheita Crítica)',
+    durationOrFormat: '2 escolhas lendárias fixas',
+    effectSummary: 'Upgrades Passivos (Fortuna Estelar e Sabedoria Cósmica)',
+    gameplayDescription:
+      'Deixa um rastro esmeralda brilhante pelo espaço. Quando atingida, concede a escolha entre dois upgrades lendários passivos: Fortuna Estelar (+10% de moedas recebidas no fim da partida) e Sabedoria Cósmica (+10% de ganhos de XP).',
+    loreDescription:
+      'Cometa raro rico em minerais luminescentes verdes e poeira primordial, extremamente valioso tanto para acelerar a experiência em combate quanto para financiar melhorias na Loja.',
+    accentColor: '#22c55e',
+    timelineHint: 'Ícone de estrela na linha do tempo das ondas',
+  },
+  {
+    id: 'estrela_amarela',
+    name: 'Estrela Cadente Amarela',
+    classification: 'Estrela Cadente',
+    frequency: '~1 a cada 3 ondas (ou Ficha Colheita Crítica)',
+    durationOrFormat: '2 escolhas aleatórias entre todas as 6 lendárias',
+    effectSummary: 'Mistura aleatória de Vida, Sorte ou Passivos',
+    gameplayDescription:
+      'A clássica estrela cadente dourada. Ao ser acertada pelos disparos de Antonio ou dos drones, sorteia 2 opções aleatórias entre todas as 6 cartas lendárias do jogo (Luz Restauradora, Vigor Estelar, Presságio Dourado, Brilho Supernova, Fortuna Estelar e Sabedoria Cósmica).',
+    loreDescription:
+      'Núcleo dourado de pureza estelar capaz de assumir qualquer propriedade energética, oferecendo recompensas imprevisíveis para virar o rumo da defesa planetária.',
+    accentColor: '#facc15',
+    timelineHint: 'Ícone de estrela na linha do tempo das ondas',
   },
 ];
